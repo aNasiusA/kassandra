@@ -1,0 +1,56 @@
+import api, { route } from '@forge/api';
+
+// Flatten Atlassian Document Format to plain text for matching and prompts.
+export function adfToText(node) {
+  if (!node) return '';
+  if (typeof node === 'string') return node;
+  if (node.type === 'text') return node.text || '';
+  const inner = (node.content || []).map(adfToText).join(node.type === 'doc' ? '\n' : '');
+  return ['paragraph', 'heading', 'listItem', 'blockquote', 'codeBlock'].includes(node.type) ? inner + '\n' : inner;
+}
+
+export const textToAdf = (text) => ({
+  type: 'doc',
+  version: 1,
+  content: String(text).split('\n\n').map((p) => ({ type: 'paragraph', content: [{ type: 'text', text: p }] })),
+});
+
+// asApp so triggers (no user) and panels behave the same.
+export async function getIssue(issueIdOrKey) {
+  const res = await api
+    .asApp()
+    .requestJira(route`/rest/api/3/issue/${issueIdOrKey}?fields=summary,description,labels,components,project,status`);
+  if (!res.ok) throw new Error(`Jira ${res.status} reading ${issueIdOrKey}`);
+  const j = await res.json();
+  return {
+    id: j.id,
+    key: j.key,
+    projectKey: j.fields.project?.key,
+    summary: j.fields.summary || '',
+    description: adfToText(j.fields.description).trim(),
+    labels: j.fields.labels || [],
+    components: (j.fields.components || []).map((c) => c.name),
+  };
+}
+
+export async function addComment(issueIdOrKey, text) {
+  const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueIdOrKey}/comment`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ body: textToAdf(text) }),
+  });
+  if (!res.ok) throw new Error(`Jira ${res.status} commenting on ${issueIdOrKey}`);
+}
+
+export async function createIssue(projectKey, summary, description) {
+  const meta = await api.asApp().requestJira(route`/rest/api/3/project/${projectKey}`);
+  const project = await meta.json();
+  const type = (project.issueTypes || []).find((t) => !t.subtask && /task/i.test(t.name)) || (project.issueTypes || []).find((t) => !t.subtask);
+  const res = await api.asApp().requestJira(route`/rest/api/3/issue`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields: { project: { key: projectKey }, summary, description: textToAdf(description), issuetype: { id: type.id } } }),
+  });
+  if (!res.ok) throw new Error(`Jira ${res.status} creating issue: ${await res.text()}`);
+  return res.json();
+}

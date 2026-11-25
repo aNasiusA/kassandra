@@ -1,0 +1,170 @@
+app:
+  # Replaced by `forge register`.
+  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
+  runtime:
+    name: nodejs22.x
+  storage:
+    classifications: [ugc]
+
+modules:
+  jira:issuePanel:
+    - key: kassandra-issue-panel
+      resource: panel
+      resolver:
+        function: resolver
+      render: native
+      title: Kassandra
+      icon: resource:icons;kassandra.svg
+
+  jira:projectPage:
+    - key: kassandra-decisions
+      resource: decisions
+      resolver:
+        function: resolver
+      render: native
+      title: Decisions
+
+  trigger:
+    - key: kassandra-issue-trigger
+      function: on-issue
+      events:
+        - avi:jira:created:issue
+        - avi:jira:updated:issue
+      filter:
+        ignoreSelf: true
+
+  llm:
+    - key: kassandra-llm
+      model:
+        - claude
+
+  action:
+    - key: check-conflicts
+      name: Check for decision conflicts
+      function: action-check
+      actionVerb: GET
+      description: Check a Jira issue, or a description of planned work, against the team's accepted decisions. Returns conflicts and related decisions with their reasoning.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: false
+          description: Jira issue key, for example DEMO-12. Leave empty to check free text instead.
+        summary:
+          title: Summary
+          type: string
+          required: false
+          description: One-line summary of planned work, used when there is no issue key.
+        description:
+          title: Description
+          type: string
+          required: false
+          description: Longer description of the planned work.
+    - key: decisions-for-path
+      name: Decisions for a code path
+      function: action-path
+      actionVerb: GET
+      description: List accepted team decisions that apply to a file or directory, so a coding agent can respect them before changing code there.
+      inputs:
+        path:
+          title: Path
+          type: string
+          required: true
+          description: Repository-relative path such as src/auth/login.ts
+    - key: list-decisions
+      name: Find team decisions
+      function: action-list
+      actionVerb: GET
+      description: Search the team's decisions by topic and explain why they were made.
+      inputs:
+        query:
+          title: Query
+          type: string
+          required: false
+          description: Topic words, for example "auth" or "database".
+        status:
+          title: Status
+          type: string
+          required: false
+          description: accepted, proposed, superseded or rejected. Leave empty for all.
+    - key: log-decision
+      name: Log a team decision
+      function: action-log
+      actionVerb: CREATE
+      description: Record a decision the team made. It is saved as Proposed until an owner accepts it.
+      inputs:
+        title:
+          title: Title
+          type: string
+          required: true
+          description: Short name for the decision.
+        statement:
+          title: Decision
+          type: string
+          required: true
+          description: What was decided, in one or two sentences.
+        rationale:
+          title: Reasoning
+          type: string
+          required: false
+          description: Why it was decided.
+        keywords:
+          title: Keywords
+          type: string
+          required: false
+          description: Comma-separated topic words.
+
+  rovo:agent:
+    - key: kassandra-agent
+      name: Kassandra
+      description: Remembers what your team decided and warns before new work undoes it.
+      icon: resource:icons;kassandra.svg
+      prompt: resource:agent;agent-prompt.txt
+      conversationStarters:
+        - Does this ticket go against anything we decided?
+        - Why did we choose Auth0?
+        - What decisions apply to src/auth?
+      actions:
+        - check-conflicts
+        - decisions-for-path
+        - list-decisions
+        - log-decision
+
+  rovo:mcp:
+    - key: kassandra-mcp
+      name: Kassandra
+      tools:
+        - check-conflicts
+        - decisions-for-path
+        - list-decisions
+
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: on-issue
+      handler: index.onIssueEvent
+    - key: action-check
+      handler: index.actionCheckConflicts
+    - key: action-path
+      handler: index.actionDecisionsForPath
+    - key: action-list
+      handler: index.actionListDecisions
+    - key: action-log
+      handler: index.actionLogDecision
+
+resources:
+  - key: panel
+    path: src/frontend/panel.jsx
+  - key: decisions
+    path: src/frontend/decisions.jsx
+  - key: icons
+    path: static/icons
+  - key: agent
+    path: src
+
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+    - storage:app
