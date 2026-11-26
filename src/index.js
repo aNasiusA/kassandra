@@ -1,4 +1,4 @@
-import Resolver from '@forge/resolver';
+import ResolverModule from '@forge/resolver';
 import { checkIssue, openWarnings } from './lib/check.js';
 import { listDecisions, getDecision, saveDecision, setStatus, getCheck, saveCheck, deleteDecision } from './lib/store.js';
 import { getIssue, addComment, createIssue } from './lib/jira.js';
@@ -8,6 +8,8 @@ import { ask } from './lib/llm.js';
 import { SAMPLE_DECISIONS, SAMPLE_ISSUES } from './lib/sample.js';
 
 // ---------- UI resolver (issue panel + admin page) ----------
+// @forge/resolver is CommonJS. With "type": "module" the bundler hands us module.exports, not the class.
+const Resolver = ResolverModule.default ?? ResolverModule;
 const resolver = new Resolver();
 
 resolver.define('getPanel', async ({ payload, context }) => {

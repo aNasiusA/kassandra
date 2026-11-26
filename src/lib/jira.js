@@ -1,4 +1,7 @@
-import api, { route } from '@forge/api';
+import apiModule, { route } from '@forge/api';
+
+// @forge/api is CommonJS; unwrap its default export the same way under the bundler and Node.
+const api = apiModule.default ?? apiModule;
 
 // Flatten Atlassian Document Format to plain text for matching and prompts.
 export function adfToText(node) {
@@ -42,11 +45,14 @@ export async function addComment(issueIdOrKey, text) {
   if (!res.ok) throw new Error(`Jira ${res.status} commenting on ${issueIdOrKey}`);
 }
 
-export async function createIssue(projectKey, summary, description) {
-  const meta = await api.asApp().requestJira(route`/rest/api/3/project/${projectKey}`);
+// Created asUser by default: the issue trigger has ignoreSelf, so issues the app creates itself
+// would never be checked. Acting as the clicking user makes sample issues behave like real ones.
+export async function createIssue(projectKey, summary, description, { as = 'user' } = {}) {
+  const client = as === 'app' ? api.asApp() : api.asUser();
+  const meta = await client.requestJira(route`/rest/api/3/project/${projectKey}`);
   const project = await meta.json();
   const type = (project.issueTypes || []).find((t) => !t.subtask && /task/i.test(t.name)) || (project.issueTypes || []).find((t) => !t.subtask);
-  const res = await api.asApp().requestJira(route`/rest/api/3/issue`, {
+  const res = await client.requestJira(route`/rest/api/3/issue`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ fields: { project: { key: projectKey }, summary, description: textToAdf(description), issuetype: { id: type.id } } }),

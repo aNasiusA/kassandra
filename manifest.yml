@@ -1,10 +1,10 @@
 app:
-  # Replaced by `forge register`.
-  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
+  id: ari:cloud:ecosystem::app/2651ce65-28fa-4cfa-87f8-0f928e558bfb
   runtime:
     name: nodejs22.x
   storage:
-    classifications: [ugc]
+    classifications:
+      - ugc
 
 modules:
   jira:issuePanel:
@@ -43,13 +43,16 @@ modules:
       name: Check for decision conflicts
       function: action-check
       actionVerb: GET
-      description: Check a Jira issue, or a description of planned work, against the team's accepted decisions. Returns conflicts and related decisions with their reasoning.
+      description: Check a Jira issue, or a description of planned work, against the
+        team's accepted decisions. Returns conflicts and related decisions with
+        their reasoning.
       inputs:
         issueKey:
           title: Issue key
           type: string
           required: false
-          description: Jira issue key, for example DEMO-12. Leave empty to check free text instead.
+          description: Jira issue key, for example DEMO-12. Leave empty to check free text
+            instead.
         summary:
           title: Summary
           type: string
@@ -64,7 +67,8 @@ modules:
       name: Decisions for a code path
       function: action-path
       actionVerb: GET
-      description: List accepted team decisions that apply to a file or directory, so a coding agent can respect them before changing code there.
+      description: List accepted team decisions that apply to a file or directory, so
+        a coding agent can respect them before changing code there.
       inputs:
         path:
           title: Path
@@ -91,7 +95,8 @@ modules:
       name: Log a team decision
       function: action-log
       actionVerb: CREATE
-      description: Record a decision the team made. It is saved as Proposed until an owner accepts it.
+      description: Record a decision the team made. It is saved as Proposed until an
+        owner accepts it.
       inputs:
         title:
           title: Title

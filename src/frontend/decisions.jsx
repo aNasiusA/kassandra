@@ -78,7 +78,15 @@ function App() {
   const [loadingSample, setLoadingSample] = useState(false);
   const [notice, setNotice] = useState(null);
 
-  const refresh = async () => setDecisions(await invoke('listDecisions'));
+  const [loadError, setLoadError] = useState(null);
+  const refresh = async () => {
+    try {
+      setDecisions(await invoke('listDecisions'));
+      setLoadError(null);
+    } catch (e) {
+      setLoadError(e?.message || String(e));
+    }
+  };
   useEffect(() => { refresh(); }, []);
 
   const onStatus = async (id, status) => { await invoke('setStatus', { id, status }); refresh(); };
@@ -92,6 +100,14 @@ function App() {
     refresh();
   };
 
+  if (loadError && !decisions) {
+    return (
+      <SectionMessage appearance="error" title="Could not load decisions">
+        <Text>{loadError}</Text>
+        <Button onClick={refresh}>Try again</Button>
+      </SectionMessage>
+    );
+  }
   if (!decisions) return <Spinner label="Loading decisions" />;
   const by = (s) => decisions.filter((d) => d.status === s);
   const list = (items) => items.length ? items.map((d) => <DecisionRow key={d.id} d={d} all={decisions} onStatus={onStatus} />) : <Text color="color.text.subtlest">Nothing here.</Text>;
