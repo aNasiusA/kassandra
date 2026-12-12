@@ -91,8 +91,7 @@ and agents can use them.
 > forge, atlassian-forge, jira, confluence, rovo, rovo-mcp, forge-llm, forge-kvs, ui-kit, react, javascript, node.js, claude
 
 **"Try it out" links**
-- Installation link — *after the production deploy and sharing is turned on*
-- Source repository — *optional; there is no remote yet*
+- https://github.com/aNasiusA/kassandra (saved on Devpost). The installation link is too long and signed to belong here; it goes in the Additional info field below.
 
 **Demo video URL** — YouTube, public, under 5 minutes. *Not recorded yet.*
 Suggested run (about 3½ min):
@@ -118,7 +117,7 @@ The sample data uses made-up vendors (Aegis ID, Hermes, Obol Pay, Beacon), as th
 **New or existing?**
 > New
 
-**Installation link** — *after the production deploy and sharing is turned on*
+**Installation link** — saved on Devpost. Production version 2.0.0, sharing with anyone, Jira and Confluence. To get it again: developer console → Kassandra → Distribution → Installation link. "Generate new link" invalidates the old one, so update Devpost if you press it. Redeploy to production (`npx forge deploy -e production`) before judging so judges get the latest code.
 
 **Testing instructions**
 
