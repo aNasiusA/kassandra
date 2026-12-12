@@ -97,7 +97,7 @@ and agents can use them.
 **"Try it out" links**
 - https://github.com/aNasiusA/kassandra (saved on Devpost). The installation link is too long and signed to belong here; it goes in the Additional info field below.
 
-**Demo video URL** — YouTube, public, under 5 minutes. **YOU**: paste the URL after uploading.
+**Demo video URL** — https://youtu.be/wuiT-gOndjM (YouTube, public, 3:30).
 The video is 3:30, rendered from `recording/video/out/kassandra-demo-music.mp4` (screenshots animated with Remotion, your own voice, original synthesised music). The running order and voiceover are in [DEMO_SCRIPT.md](DEMO_SCRIPT.md).
 The sample data uses made-up vendors (Aegis ID, Hermes, Obol Pay, Beacon), as the rules bar third-party trademarks in the video. The coding agent is shown as a plain terminal, with no product name or logo.
 
