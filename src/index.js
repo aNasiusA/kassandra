@@ -84,10 +84,10 @@ resolver.define('resolve', async ({ payload, context }) => {
     const owners = (decision.owners || []).map((o) => `[~accountid:${o}]`).join(' ');
     await addComment(
       issueKey,
-      `Kassandra: this issue goes against the decision "${decision.title}". A change to that decision has been proposed.\n\nProposed: ${proposal.statement}\n\nDecision owners ${owners || '(none set)'} can accept or reject it in the Kassandra panel.`,
+      `This issue goes against the decision "${decision.title}". A change to that decision has been proposed.\n\nProposed: ${proposal.statement}\n\nDecision owners ${owners || '(none set)'} can accept or reject it in the Kassandra panel.`,
     );
   } else if (action === 'follow') {
-    await addComment(issueKey, `Kassandra: the team will follow the decision "${decision.title}". ${note || ''}`.trim());
+    await addComment(issueKey, `The team will follow the decision "${decision.title}". ${note || ''}`.trim());
   }
 
   check.resolutions[decisionId] = { action, note: note || '', by: actor, at: new Date().toISOString(), proposalId: proposal?.id || null };
@@ -167,6 +167,14 @@ resolver.define('loadSample', async ({ payload, context }) => {
 
 // Import from meeting notes: a Confluence page link, or pasted text. The caller owns what is found,
 // so they accept or reject each decision on the Proposed tab.
+resolver.define('checkIdea', async ({ payload, context }) => {
+  const text = String(payload?.text || '').trim();
+  if (!text) throw new Error('Describe the planned work first.');
+  // First line reads as the summary, the rest as the description, like a ticket.
+  const [summary, ...rest] = text.split('\n');
+  return checkIdea({ summary, description: rest.join('\n'), projectKey: context.extension?.project?.key });
+});
+
 resolver.define('importNotes', async ({ payload, context }) => {
   const input = String(payload?.input || '').trim();
   const pageId = pageIdFrom(input);
@@ -199,7 +207,7 @@ async function checkAndComment(key) {
   for (const w of fresh) {
     await addComment(
       key,
-      `Kassandra: this may go against the team decision "${w.decision.title}" (decided ${w.decision.decidedAt?.slice(0, 10) || 'earlier'}).\n\n${w.explanation}\n\nOpen the Kassandra panel on this issue to follow the decision, propose a change, or dismiss.`,
+      `This may go against the team decision "${w.decision.title}" (decided ${w.decision.decidedAt?.slice(0, 10) || 'earlier'}).\n\n${w.explanation}\n\nOpen the Kassandra panel on this issue to follow the decision, propose a change, or dismiss.`,
     );
     commented.add(w.decisionId);
   }
@@ -224,6 +232,22 @@ export async function onNotesScan(event, context) {
 // ---------- Rovo actions (also exposed as MCP tools) ----------
 const toText = (o) => JSON.stringify(o, null, 2);
 
+// Free-text check: planned work that has no ticket yet (the Decisions page's "Check an idea",
+// or a coding agent asking before it starts). Nothing is stored. Conflicts come first.
+async function checkIdea({ summary, description, projectKey }) {
+  const issue = { key: 'DRAFT', projectKey, summary: String(summary || ''), description: String(description || ''), labels: [], components: [] };
+  const decisions = await listDecisions({ status: 'accepted' });
+  const judged = await judgeCandidates(issue, findCandidates(issue, decisions), ask);
+  const byId = Object.fromEntries(decisions.map((d) => [d.id, d]));
+  return judged
+    .filter((r) => r.verdict !== 'unrelated' && byId[r.decisionId])
+    .map((r) => {
+      const d = byId[r.decisionId];
+      return { decisionId: d.id, title: d.title, statement: d.statement, rationale: d.rationale, decidedAt: d.decidedAt, verdict: r.verdict, warning: isWarning(r), explanation: r.explanation, issueQuote: r.issueQuote, judgedBy: r.judgedBy };
+    })
+    .sort((a, b) => Number(b.warning) - Number(a.warning));
+}
+
 export async function actionCheckConflicts(payload) {
   const { issueKey, summary, description } = payload;
   let result;
@@ -231,14 +255,8 @@ export async function actionCheckConflicts(payload) {
     const check = await checkIssue(issueKey);
     result = check.results.map((r) => ({ decision: r.decision.title, verdict: r.verdict, warning: r.warning, explanation: r.explanation, reasoning: r.decision.rationale }));
   } else {
-    // Free-text check: lets a coding agent ask before a ticket even exists.
-    const issue = { key: 'DRAFT', projectKey: payload.projectKey, summary: summary || '', description: description || '', labels: [], components: [] };
-    const decisions = await listDecisions({ status: 'accepted' });
-    const judged = await judgeCandidates(issue, findCandidates(issue, decisions), ask);
-    const byId = Object.fromEntries(decisions.map((d) => [d.id, d]));
-    result = judged
-      .filter((r) => r.verdict !== 'unrelated')
-      .map((r) => ({ decision: byId[r.decisionId].title, verdict: r.verdict, warning: isWarning(r), explanation: r.explanation, reasoning: byId[r.decisionId].rationale }));
+    result = (await checkIdea({ summary, description, projectKey: payload.projectKey }))
+      .map((r) => ({ decision: r.title, verdict: r.verdict, warning: r.warning, explanation: r.explanation, reasoning: r.rationale }));
   }
   return toText({ conflicts: result.filter((r) => r.warning), related: result.filter((r) => !r.warning) });
 }

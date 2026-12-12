@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 
 const db = new Map();
 const comments = [];
+const commentBodies = [];
 const issues = new Map();
 const created = []; // { as, fields } for every issue the app created
 let llmCalls = 0;
@@ -11,7 +12,8 @@ const pages = new Map(); // Confluence page id -> { title, text, ownerId }
 let extractReply = null; // what the mock model "finds" in meeting notes
 let nextIssue = 1;
 
-const adfText = (doc) => doc.content.map((c) => c.content[0].text).join('\n\n');
+// Mentions read back as [~accountid:X] so assertions can stay on plain text.
+const adfText = (doc) => doc.content.map((c) => c.content.map((n) => (n.type === 'mention' ? `[~accountid:${n.attrs.id}]` : n.text)).join('')).join('\n\n');
 const route = (s, ...v) => s.reduce((a, x, i) => a + x + (v[i] ?? ''), '');
 
 const ISSUE_TYPES = [
@@ -36,7 +38,7 @@ const asApp = () => ({
   },
   requestJira: async (path, opts = {}) => {
     const p = String(path);
-    if (p.includes('/comment')) { comments.push(adfText(JSON.parse(opts.body).body)); return { ok: true, json: async () => ({}) }; }
+    if (p.includes('/comment')) { commentBodies.push(JSON.parse(opts.body)); comments.push(adfText(JSON.parse(opts.body).body)); return { ok: true, json: async () => ({}) }; }
     const key = p.match(/issue\/([A-Z]+-\d+)/)?.[1];
     const i = key && issues.get(key);
     if (!i) throw new Error(`asApp mock: unexpected request ${opts.method || 'GET'} ${p}`);
@@ -97,6 +99,7 @@ beforeEach(() => {
   db.clear();
   issues.clear();
   comments.length = 0;
+  commentBodies.length = 0;
   created.length = 0;
   nextIssue = 1;
   pages.clear();
@@ -514,4 +517,27 @@ test('the Rovo extract action reports what it proposed', async () => {
   assert.match(out.note, /Proposed/);
   extractReply = { decisions: [] };
   assert.match(JSON.parse(await app.actionExtractDecisions({ notes: 'just a chat' }, {})).note, /No new decisions/);
+});
+
+test('warning comments are internal notes, with no "Kassandra:" prefix and real owner mentions', async () => {
+  await call('loadSample', { projectKey: 'DEMO' });
+  const warning = commentBodies[0];
+  assert.deepEqual(warning.properties, [{ key: 'sd.public.comment', value: { internal: true } }], 'internal in service spaces');
+  assert.match(comments[0], /^This may go against the team decision "Use Aegis ID/);
+  const { warnings } = await call('getPanel', { issueKey: 'DEMO-1' });
+  await call('resolve', { issueKey: 'DEMO-1', decisionId: warnings[0].decisionId, action: 'propose', statement: 'Move to Hermes' }, 'u-bob');
+  const mention = commentBodies.at(-1).body.content.flatMap((p) => p.content).find((n) => n.type === 'mention');
+  assert.deepEqual(mention, { type: 'mention', attrs: { id: 'u-alice' } }, 'the owner is an ADF mention, not raw text');
+});
+
+test('checkIdea checks free text without a ticket and stores nothing', async () => {
+  await call('loadSample', {});
+  const before = db.size;
+  const r = await call('checkIdea', { text: 'Migrate login to Hermes\nMove customer login off our current provider and onto Hermes Auth.' });
+  assert.equal(r[0].title, 'Use Aegis ID for all customer login');
+  assert.equal(r[0].warning, true);
+  assert.ok(r[0].rationale, 'carries the team reasoning');
+  assert.equal(db.size, before, 'nothing saved');
+  assert.deepEqual(await call('checkIdea', { text: 'Update password reset email copy' }), []);
+  await assert.rejects(call('checkIdea', { text: '  ' }), /Describe the planned work/);
 });

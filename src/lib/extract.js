@@ -11,6 +11,7 @@ A decision is a choice the team agreed on that should guide future work: a techn
 
 Reply with JSON only, no prose, in this exact shape:
 {"decisions":[{"title":"short name, under 80 characters","statement":"what was decided, one or two plain sentences","rationale":"why, from the notes, or empty if the notes do not say","keywords":["3 to 6 lowercase topic words"],"quote":"the shortest phrase from the notes that records the decision","confidence":0.0-1.0}]}
+Use only what the notes say. The statement and rationale restate the notes in plain words; do not add reasons, benefits or consequences the notes do not give (no "improves auditability", "enables better retries" unless the notes say so). A short rationale that sticks to the notes is better than a fuller one that guesses.
 If the notes contain no decisions, reply {"decisions":[]}.`;
 
 const MAX_NOTES = 12000;

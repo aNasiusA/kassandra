@@ -145,6 +145,57 @@ function ImportModal({ onClose, onImported }) {
   );
 }
 
+// Ask "would this clash with anything we decided?" before a ticket exists. Nothing is saved.
+function CheckModal({ onClose }) {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const [results, setResults] = useState(null);
+  const run = async () => {
+    setBusy(true); setError(null); setResults(null);
+    try {
+      setResults(await invoke('checkIdea', { text }));
+    } catch (e) {
+      setError(e?.message || String(e));
+    }
+    setBusy(false);
+  };
+  const conflicts = (results || []).filter((r) => r.warning);
+  const related = (results || []).filter((r) => !r.warning);
+  return (
+    <Modal onClose={onClose}>
+      <ModalHeader><ModalTitle>Check an idea</ModalTitle></ModalHeader>
+      <ModalBody>
+        <Stack space="space.100">
+          <Text>Describe planned work in a line or two. Kassandra checks it against every accepted decision. Nothing is saved.</Text>
+          <Label labelFor="idea-input">Planned work</Label>
+          <TextArea id="idea-input" value={text} onChange={(e) => setText(e.target.value)} placeholder="Add an HTTP callback from Orders to Shipping when an order is paid" />
+          {error ? <SectionMessage appearance="error" title="Could not check the idea"><Text>{error}</Text></SectionMessage> : null}
+          {results && !results.length ? (
+            <SectionMessage appearance="success" title="No conflicts"><Text>Nothing the team decided stands in the way of this.</Text></SectionMessage>
+          ) : null}
+          {conflicts.map((r) => (
+            <SectionMessage key={r.decisionId} appearance="warning" title={`Goes against: ${r.title}`}>
+              <Stack space="space.050">
+                <Text>{r.explanation}</Text>
+                {r.rationale ? <Text color="color.text.subtle">The team's reasoning: {r.rationale}</Text> : null}
+                {r.decidedAt ? <Text size="small" color="color.text.subtlest">Decided {r.decidedAt.slice(0, 10)}</Text> : null}
+              </Stack>
+            </SectionMessage>
+          ))}
+          {related.length ? (
+            <Text size="small" color="color.text.subtle">Related, not a conflict: {related.map((r) => r.title).join(' · ')}</Text>
+          ) : null}
+        </Stack>
+      </ModalBody>
+      <ModalFooter>
+        <Button appearance="subtle" onClick={onClose}>Close</Button>
+        <Button appearance="primary" isDisabled={busy || !text.trim()} onClick={run}>{busy ? 'Checking…' : 'Check'}</Button>
+      </ModalFooter>
+    </Modal>
+  );
+}
+
 const sourceLabel = (s) => {
   switch (s?.type) {
     case 'jira': return `From ${s.ref}`;
@@ -204,6 +255,7 @@ function App() {
   const [decisions, setDecisions] = useState(null);
   const [logging, setLogging] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [editing, setEditing] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [loadingSample, setLoadingSample] = useState(false);
@@ -269,6 +321,7 @@ function App() {
         <Heading size="medium">Team decisions</Heading>
         <Inline space="space.100">
           <Button onClick={loadSample} isDisabled={loadingSample}>{loadingSample ? 'Loading…' : 'Load sample project'}</Button>
+          <Button onClick={() => setChecking(true)}>Check an idea</Button>
           <Button onClick={() => setImporting(true)}>Import from notes</Button>
           <Button appearance="primary" onClick={() => setLogging(true)}>Log decision</Button>
         </Inline>
@@ -311,6 +364,7 @@ function App() {
             }}
           />
         ) : null}
+        {checking ? <CheckModal onClose={() => setChecking(false)} /> : null}
         {logging ? <DecisionModal onClose={() => setLogging(false)} onSaved={() => { setLogging(false); refresh(); }} /> : null}
         {editing ? <DecisionModal decision={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); refresh(); }} /> : null}
         {deleting ? <DeleteModal decision={deleting} onClose={() => setDeleting(null)} onDeleted={() => { setDeleting(null); refresh(); }} /> : null}

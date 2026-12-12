@@ -12,10 +12,17 @@ export function adfToText(node) {
   return ['paragraph', 'heading', 'listItem', 'blockquote', 'codeBlock'].includes(node.type) ? inner + '\n' : inner;
 }
 
+// [~accountid:X] becomes a real @mention, so the people named are notified.
+const inlineAdf = (p) =>
+  p.split(/(\[~accountid:[^\]]+\])/).filter(Boolean).map((part) => {
+    const m = part.match(/^\[~accountid:([^\]]+)\]$/);
+    return m ? { type: 'mention', attrs: { id: m[1] } } : { type: 'text', text: part };
+  });
+
 export const textToAdf = (text) => ({
   type: 'doc',
   version: 1,
-  content: String(text).split('\n\n').map((p) => ({ type: 'paragraph', content: [{ type: 'text', text: p }] })),
+  content: String(text).split('\n\n').map((p) => ({ type: 'paragraph', content: inlineAdf(p) })),
 });
 
 // asApp so triggers (no user) and panels behave the same.
@@ -40,7 +47,9 @@ export async function addComment(issueIdOrKey, text) {
   const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueIdOrKey}/comment`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ body: textToAdf(text) }),
+    // In service spaces a plain API comment is a public reply that customers can read.
+    // This property makes it an internal note there; other Jira spaces ignore it.
+    body: JSON.stringify({ body: textToAdf(text), properties: [{ key: 'sd.public.comment', value: { internal: true } }] }),
   });
   if (!res.ok) throw new Error(`Jira ${res.status} commenting on ${issueIdOrKey}`);
 }
