@@ -54,7 +54,7 @@ Kassandra is the memory of a team's decisions, wired into the places where work 
 - **Reaches coding agents.** Through Rovo MCP, Claude Code or any MCP client can ask "does this planned change conflict with
   anything?" or "which decisions apply to `src/auth/**`?" before writing code.
 
-## How we built it
+## How I built it
 A Forge app (Node 22, UI Kit) with an issue panel, a project page, a Jira issue trigger, a scheduled trigger, a Rovo agent
 with five actions, and a Rovo MCP server exposing three of them.
 
@@ -67,23 +67,23 @@ Checks are cached by a hash of the issue content and of the accepted decision se
 while changing a decision re-checks the issues it affects. The app picks the cheapest active Forge model at runtime instead of
 hard-coding a model ID.
 
-## Challenges we ran into
-- **Storage is per installation.** The app is installed in both Jira and Confluence. Our first version extracted decisions from a
-  Confluence page trigger — and they were saved in the Confluence installation's storage, invisible to Jira. We moved extraction
+## Challenges I ran into
+- **Storage is per installation.** The app is installed in both Jira and Confluence. My first version extracted decisions from a
+  Confluence page trigger — and they were saved in the Confluence installation's storage, invisible to Jira. I moved extraction
   into a Jira-side scheduled scan of recent Confluence pages.
 - **The same trap, a second time, in MCP.** Testing with a real coding agent, every MCP tool returned an empty list: Rovo MCP runs
   the app's actions in the Confluence installation, whose storage has no decisions. Now the Jira installation publishes a compact
   copy of the decisions to a Jira app property whenever they change, and actions that run outside Jira read that copy (and refuse
   to save anywhere but Jira). After the fix, the agent found the payment decision and stopped before writing code.
-- **Keeping the model honest.** Extraction prompts had to separate "we agreed" from "we discussed" and "Sam will do X". We keep
-  only confident results, quote the evidence, and skip decisions the team already has.
+- **Keeping the model honest.** Extraction prompts had to separate "we agreed" from "we discussed" and "Sam will do X". Kassandra keeps
+  only confident results, quotes the evidence, and skips decisions the team already has.
 - **Issues the app creates don't fire its own trigger** (`ignoreSelf`), so the sample project creates issues as the user and runs
   the check directly.
 
-## What we learned
+## What I learned
 Cassandra's problem was never foresight; it was credibility. A warning without its reasons is easy to ignore, so Kassandra
 never says "no" on its own authority: it quotes the team's own decision and lets the team follow it, change it, or dismiss it.
-We also learned that the useful unit is not the warning but the *decision lifecycle*: proposed → accepted → superseded, with owners, evidence and
+I also learned that the useful unit is not the warning but the *decision lifecycle*: proposed → accepted → superseded, with owners, evidence and
 history. Once that exists, Jira, Confluence, Rovo and MCP are just different doors into it.
 
 ## What's next
