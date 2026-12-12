@@ -71,6 +71,10 @@ hard-coding a model ID.
 - **Storage is per installation.** The app is installed in both Jira and Confluence. Our first version extracted decisions from a
   Confluence page trigger — and they were saved in the Confluence installation's storage, invisible to Jira. We moved extraction
   into a Jira-side scheduled scan of recent Confluence pages.
+- **The same trap, a second time, in MCP.** Testing with a real coding agent, every MCP tool returned an empty list: Rovo MCP runs
+  the app's actions in the Confluence installation, whose storage has no decisions. Now the Jira installation publishes a compact
+  copy of the decisions to a Jira app property whenever they change, and actions that run outside Jira read that copy (and refuse
+  to save anywhere but Jira). After the fix, the agent found the payment decision and stopped before writing code.
 - **Keeping the model honest.** Extraction prompts had to separate "we agreed" from "we discussed" and "Sam will do X". We keep
   only confident results, quote the evidence, and skip decisions the team already has.
 - **Issues the app creates don't fire its own trigger** (`ignoreSelf`), so the sample project creates issues as the user and runs
@@ -93,14 +97,9 @@ and agents can use them.
 **"Try it out" links**
 - https://github.com/aNasiusA/kassandra (saved on Devpost). The installation link is too long and signed to belong here; it goes in the Additional info field below.
 
-**Demo video URL** — YouTube, public, under 5 minutes. *Not recorded yet.*
-Suggested run (about 3½ min):
-1. 0:00–0:25 The hook: Cassandra warned Troy and nobody listened. Then the modern version: a decision made in a meeting, forgotten three months later, a harmless-looking ticket that undoes it.
-2. 0:25–1:15 Confluence: publish meeting notes → Decisions page shows the Proposed decisions with evidence → accept.
-3. 1:15–2:15 Jira: create an issue that reverses it → panel warning with reasoning and owner → propose a change → owner accepts → old decision superseded.
-4. 2:15–3:00 Rovo agent: "does this ticket go against anything we decided?" and Claude Code over MCP: "which decisions apply to src/auth?".
-5. 3:00–3:30 How it works (two-stage check, nothing enforced until accepted). Close on "Don't be Troy."
-The sample data uses made-up vendors (Aegis ID, Hermes, Obol Pay, Beacon), as the rules bar third-party trademarks in the video. Record on a site without the older sample data.
+**Demo video URL** — YouTube, public, under 5 minutes. **YOU**: paste the URL after uploading.
+The video is 3:30, rendered from `recording/video/out/kassandra-demo-music.mp4` (screenshots animated with Remotion, your own voice, original synthesised music). The running order and voiceover are in [DEMO_SCRIPT.md](DEMO_SCRIPT.md).
+The sample data uses made-up vendors (Aegis ID, Hermes, Obol Pay, Beacon), as the rules bar third-party trademarks in the video. The coding agent is shown as a plain terminal, with no product name or logo.
 
 ---
 
@@ -117,7 +116,7 @@ The sample data uses made-up vendors (Aegis ID, Hermes, Obol Pay, Beacon), as th
 **New or existing?**
 > New
 
-**Installation link** — saved on Devpost. Production version 2.0.0, sharing with anyone, Jira and Confluence. To get it again: developer console → Kassandra → Distribution → Installation link. "Generate new link" invalidates the old one, so update Devpost if you press it. Redeploy to production (`npx forge deploy -e production`) before judging so judges get the latest code.
+**Installation link** — saved on Devpost. Production version 3.x (the shared-decisions fix added two scopes, so it is a major version), sharing with anyone, Jira and Confluence. Before submitting, open the link once in a private window to check it offers version 3. To get it again: developer console → Kassandra → Distribution → Installation link. "Generate new link" invalidates the old one, so update Devpost if you press it. Redeploy to production (`npx forge deploy -e production`) before judging so judges get the latest code.
 
 **Testing instructions**
 
@@ -136,8 +135,13 @@ Requirements: a Jira Cloud site with Confluence on the same site (a free Atlassi
    Within about 5 minutes the decision appears on the Decisions page, Proposed tab, linked to the page.
    To skip the wait, paste the page link into "Import from notes" on the Decisions page.
 6. Check an idea: on the Decisions page, click "Check an idea" and describe planned work, e.g. "Add an HTTP callback from Orders to Shipping when an order is paid". It shows any conflict and the team's reasoning without creating a ticket.
-7. Rovo: open Rovo chat, pick the Kassandra agent, and ask "Does KAN-1 go against anything we decided?".
-8. MCP: a site admin turns on the app's tools for external clients (Atlassian Administration > Apps > Sites > your site > Connected apps > Kassandra > Tools). Then in Claude Code: claude mcp add --transport http kassandra https://mcp.atlassian.com/forge/2651ce65-28fa-4cfa-87f8-0f928e558bfb and run /mcp to sign in. Tools: check-conflicts, decisions-for-path, list-decisions. The skill file skills/kassandra/SKILL.md in the repository tells the agent when to use them.
+7. Rovo (needs Rovo chat turned on for the site): open Rovo chat, pick the Kassandra agent, and ask
+   "Does the issue 'Add GraphQL endpoint for the partner dashboard' go against anything we decided?". It names the
+   "REST for public API, no GraphQL" decision. Rovo's own issue summary also repeats Kassandra's warning.
+8. MCP (the app must be installed in Jira; MCP calls run in the Confluence installation and read the decisions Jira publishes,
+   refreshed within 5 minutes of install): a site admin turns on the app's tools for external clients (Atlassian Administration > Apps > Sites > your site > Connected apps > Kassandra > Tools). Then in Claude Code: claude mcp add --transport http kassandra https://mcp.atlassian.com/forge/2651ce65-28fa-4cfa-87f8-0f928e558bfb and run /mcp to sign in. Tools: check-conflicts, decisions-for-path, list-decisions. The skill file skills/kassandra/SKILL.md in the repository tells the agent when to use them.
+   Try: "Add Coinpurse as a second payment provider in src/payments/checkout.ts". The agent finds "Obol Pay is our only
+   payment provider" and stops to ask.
 
 No credentials or third-party services are needed. The AI runs on Forge LLM (no external API keys).
 ```
@@ -174,7 +178,7 @@ developers the context ("we chose X because of Y, decided by Z") at the moment t
 
 **Experience building with Forge** — **YOU**: personal. Material from this build:
 - Worked well: Forge LLM without API keys; UI Kit for fast native panels; one manifest wiring Jira, Confluence, Rovo and MCP; `forge logs` and the linter's scope checks.
-- Struggled with: storage being per installation in a multi-product app, found only by testing live; CommonJS packages under `"type": "module"` needing a default-export unwrap; `ignoreSelf` hiding the app's own sample issues; major-version bumps and re-consent on every scope change.
+- Struggled with: storage being per installation in a multi-product app, found only by testing live (twice: Confluence page events, then Rovo MCP running actions in the Confluence installation); CommonJS packages under `"type": "module"` needing a default-export unwrap; `ignoreSelf` hiding the app's own sample issues; major-version bumps and re-consent on every scope change.
 - Would improve: shared storage for one app across products on a site, or clear docs on it; a local emulator for triggers; a faster-than-5-minute schedule or Confluence events reachable from the Jira installation.
 
 **AI tools used** — **YOU**: confirm. At least Claude Code (Anthropic) for development, and Claude via Forge LLM inside the app.
