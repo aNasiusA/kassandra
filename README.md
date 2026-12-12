@@ -54,3 +54,7 @@ src/lib/jira.js         Jira REST helpers
 src/lib/sample.js       sample decisions and issues
 src/frontend/*.jsx      UI Kit panel and project page
 ```
+
+## Credits
+
+App icon: [Trojan horse](https://game-icons.net/1x1/delapouite/trojan-horse.html) by Delapouite, from [game-icons.net](https://game-icons.net), licensed [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Recoloured and placed on a tile.
