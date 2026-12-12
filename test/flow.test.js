@@ -80,10 +80,10 @@ mock.module('@forge/llm', { namedExports: {
       assert.equal(req.max_completion_tokens, 1500);
       return { choices: [{ message: { content: JSON.stringify(extractReply ?? { decisions: [] }) } }] };
     }
-    // Conflict when the decision itself mandates Auth0 and the work moves to Firebase.
+    // Conflict when the decision itself mandates Aegis ID and the work moves to Hermes.
     const decision = u.match(/^Decision: (.*)$/m)[1];
-    const conflict = /Auth0/.test(decision) && /Firebase/.test(u.split('PLANNED WORK')[1]);
-    return { choices: [{ message: { content: [{ type: 'text', text: JSON.stringify({ verdict: conflict ? 'conflict' : 'unrelated', confidence: conflict ? 0.92 : 0.1, explanation: conflict ? 'Moving login to Firebase reverses the Auth0 decision.' : '', issueQuote: conflict ? 'onto Firebase Authentication' : '' }) }] } }] };
+    const conflict = /Aegis ID/.test(decision) && /Hermes/.test(u.split('PLANNED WORK')[1]);
+    return { choices: [{ message: { content: [{ type: 'text', text: JSON.stringify({ verdict: conflict ? 'conflict' : 'unrelated', confidence: conflict ? 0.92 : 0.1, explanation: conflict ? 'Moving login to Hermes reverses the Aegis ID decision.' : '', issueQuote: conflict ? 'onto Hermes Auth' : '' }) }] } }] };
   },
 }});
 mock.module('@forge/resolver', { defaultExport: class { constructor() { this.d = {}; } define(n, f) { this.d[n] = f; } getDefinitions() { return this.d; } } });
@@ -91,7 +91,7 @@ mock.module('@forge/resolver', { defaultExport: class { constructor() { this.d =
 const app = await import('../src/index.js');
 const { SAMPLE_DECISIONS, SAMPLE_ISSUES } = await import('../src/lib/sample.js');
 const call = (n, payload, accountId = 'u-alice') => app.handler[n]({ payload, context: { accountId, extension: {} } });
-const auth0 = async () => (await call('listDecisions', {})).find((d) => d.title === 'Use Auth0 for all customer login');
+const aegis = async () => (await call('listDecisions', {})).find((d) => d.title === 'Use Aegis ID for all customer login');
 
 beforeEach(() => {
   db.clear();
@@ -127,8 +127,8 @@ test('loadSample creates the sample issues as the user, using a non-subtask Task
     assert.equal(adfText(c.fields.description), SAMPLE_ISSUES[i].description);
   });
   // The trigger ignores the app's own issues, so loadSample comments on the conflict itself.
-  assert.equal(comments.length, 1, 'one warning comment, on the Firebase issue only');
-  assert.match(comments[0], /Use Auth0 for all customer login/);
+  assert.equal(comments.length, 1, 'one warning comment, on the Hermes issue only');
+  assert.match(comments[0], /Use Aegis ID for all customer login/);
 });
 
 test('loadSample does not duplicate decisions when run twice', async () => {
@@ -146,7 +146,7 @@ test('full loop', async () => {
 
   await app.onIssueEvent({ issue: { key: 'DEMO-1' } });
   assert.equal(comments.length, 1, 'one warning comment');
-  assert.match(comments[0], /Use Auth0 for all customer login/);
+  assert.match(comments[0], /Use Aegis ID for all customer login/);
 
   // Re-firing with unchanged content does not re-judge or re-comment.
   const calls = llmCalls;
@@ -159,7 +159,7 @@ test('full loop', async () => {
   assert.equal(panel.warnings.length, 1);
   const w = panel.warnings[0];
 
-  const r = await call('resolve', { issueKey: 'DEMO-1', decisionId: w.decisionId, action: 'propose', statement: 'Customer login moves to Firebase Auth', note: 'Acme contract ended' }, 'u-bob');
+  const r = await call('resolve', { issueKey: 'DEMO-1', decisionId: w.decisionId, action: 'propose', statement: 'Customer login moves to Hermes Auth', note: 'Acme contract ended' }, 'u-bob');
   assert.equal(r.warnings.length, 0, 'resolved warning is gone');
   assert.equal(r.proposal.status, 'proposed');
   assert.match(comments.at(-1), /\[~accountid:u-alice\]/, 'owner is mentioned');
@@ -182,11 +182,11 @@ test('the panel tracks a proposed change through pending, accepted and rejected'
   issues.set('DEMO-1', SAMPLE_ISSUES[0]);
   const oldId = (await call('getPanel', { issueKey: 'DEMO-1' })).warnings[0].decisionId;
 
-  const r = await call('resolve', { issueKey: 'DEMO-1', decisionId: oldId, action: 'propose', statement: 'Customer login moves to Firebase Auth' }, 'u-bob');
+  const r = await call('resolve', { issueKey: 'DEMO-1', decisionId: oldId, action: 'propose', statement: 'Customer login moves to Hermes Auth' }, 'u-bob');
   assert.equal(r.warnings.length, 0, 'not a live warning while the proposal waits');
-  assert.deepEqual(r.proposals.map((p) => [p.decisionId, p.status, p.statement]), [[oldId, 'proposed', 'Customer login moves to Firebase Auth']]);
-  assert.equal(r.proposals[0].decisionTitle, 'Use Auth0 for all customer login');
-  assert.equal(r.proposal.title, 'Customer login moves to Firebase Auth', 'named after what it proposes, not "Revisit: ..."');
+  assert.deepEqual(r.proposals.map((p) => [p.decisionId, p.status, p.statement]), [[oldId, 'proposed', 'Customer login moves to Hermes Auth']]);
+  assert.equal(r.proposals[0].decisionTitle, 'Use Aegis ID for all customer login');
+  assert.equal(r.proposal.title, 'Customer login moves to Hermes Auth', 'named after what it proposes, not "Revisit: ..."');
 
   await call('setStatus', { id: r.proposal.id, status: 'accepted' });
   const accepted = await call('getPanel', { issueKey: 'DEMO-1' });
@@ -198,7 +198,7 @@ test('a rejected proposal reopens the warning, since the decision still stands',
   await call('loadSample', {});
   issues.set('DEMO-1', SAMPLE_ISSUES[0]);
   const oldId = (await call('getPanel', { issueKey: 'DEMO-1' })).warnings[0].decisionId;
-  const r = await call('resolve', { issueKey: 'DEMO-1', decisionId: oldId, action: 'propose', statement: 'Move to Firebase' }, 'u-bob');
+  const r = await call('resolve', { issueKey: 'DEMO-1', decisionId: oldId, action: 'propose', statement: 'Move to Hermes' }, 'u-bob');
 
   await call('setStatus', { id: r.proposal.id, status: 'rejected' });
   const after = await call('getPanel', { issueKey: 'DEMO-1' });
@@ -213,7 +213,7 @@ test('superseding a decision refreshes the panel of an issue checked before', as
   assert.equal(before.warnings.length, 1);
   const oldId = before.warnings[0].decisionId;
 
-  const { proposal } = await call('resolve', { issueKey: 'DEMO-1', decisionId: oldId, action: 'propose', statement: 'Customer login moves to Firebase Auth' }, 'u-bob');
+  const { proposal } = await call('resolve', { issueKey: 'DEMO-1', decisionId: oldId, action: 'propose', statement: 'Customer login moves to Hermes Auth' }, 'u-bob');
   await call('setStatus', { id: proposal.id, status: 'accepted' });
 
   const calls = llmCalls;
@@ -240,7 +240,7 @@ test('a newly accepted decision warns on an existing issue, via the trigger and 
   // The next issue event re-checks even though the issue content is unchanged, and comments once.
   await app.onIssueEvent({ issue: { key: 'DEMO-7' } });
   assert.equal(comments.length, 1);
-  assert.match(comments[0], /Use Auth0 for all customer login/);
+  assert.match(comments[0], /Use Aegis ID for all customer login/);
 
   const calls = llmCalls;
   const panel = await call('getPanel', { issueKey: 'DEMO-7' });
@@ -260,21 +260,21 @@ test('only owners of the superseded decision can accept or reject a proposal', a
   await call('loadSample', {});
   issues.set('DEMO-1', SAMPLE_ISSUES[0]);
   const { warnings } = await call('getPanel', { issueKey: 'DEMO-1' });
-  const { proposal } = await call('resolve', { issueKey: 'DEMO-1', decisionId: warnings[0].decisionId, action: 'propose', statement: 'Move to Firebase' }, 'u-bob');
+  const { proposal } = await call('resolve', { issueKey: 'DEMO-1', decisionId: warnings[0].decisionId, action: 'propose', statement: 'Move to Hermes' }, 'u-bob');
 
   // The proposer owns the proposal, but not the decision it replaces.
   assert.deepEqual(proposal.owners, ['u-bob']);
   for (const status of ['accepted', 'rejected']) {
-    await assert.rejects(call('setStatus', { id: proposal.id, status }, 'u-bob'), /Only the owners of "Use Auth0 for all customer login"/);
+    await assert.rejects(call('setStatus', { id: proposal.id, status }, 'u-bob'), /Only the owners of "Use Aegis ID for all customer login"/);
     await assert.rejects(call('setStatus', { id: proposal.id, status }, 'u-mallory'), /Only the owners/);
   }
   // No signed-in user (e.g. an anonymous context) is never an owner.
   await assert.rejects(app.handler.setStatus({ payload: { id: proposal.id, status: 'accepted' }, context: {} }), /Only the owners/);
-  assert.equal((await auth0()).status, 'accepted', 'nothing changed');
+  assert.equal((await aegis()).status, 'accepted', 'nothing changed');
 
   const r = await call('setStatus', { id: proposal.id, status: 'rejected' }, 'u-alice');
   assert.equal(r.status, 'rejected');
-  assert.equal((await auth0()).status, 'accepted', 'rejecting leaves the old decision in force');
+  assert.equal((await aegis()).status, 'accepted', 'rejecting leaves the old decision in force');
 
   await assert.rejects(call('setStatus', { id: proposal.id, status: 'accepted' }, 'u-alice'), /already rejected/);
 });
@@ -288,14 +288,14 @@ test('a proposal that supersedes nothing is decided by its own owners', async ()
 
 test('setStatus only accepts or rejects proposals', async () => {
   await call('loadSample', {});
-  const d = await auth0();
+  const d = await aegis();
   await assert.rejects(call('setStatus', { id: d.id, status: 'superseded' }), /only be accepted or rejected/);
   await assert.rejects(call('setStatus', { id: d.id, status: 'rejected' }), /already accepted/);
   await assert.rejects(call('setStatus', { id: 'nope', status: 'accepted' }), /no longer exists/);
 });
 
 // ---------- Editing and deleting decisions ----------
-const firebasePanel = async (key = 'DEMO-1') => {
+const hermesPanel = async (key = 'DEMO-1') => {
   await call('loadSample', {});
   issues.set(key, SAMPLE_ISSUES[0]);
   const panel = await call('getPanel', { issueKey: key });
@@ -304,8 +304,8 @@ const firebasePanel = async (key = 'DEMO-1') => {
 };
 
 test('editing an accepted decision re-runs existing checks', async () => {
-  const before = await firebasePanel();
-  const d = await auth0();
+  const before = await hermesPanel();
+  const d = await aegis();
 
   // The owner rewrites the decision so the issue no longer goes against it.
   const edited = await call('saveDecision', { id: d.id, statement: 'Customer login uses a certified identity provider.' });
@@ -328,7 +328,7 @@ test('editing an accepted decision re-runs existing checks', async () => {
 });
 
 test('deleting an accepted decision re-runs existing checks', async () => {
-  const before = await firebasePanel();
+  const before = await hermesPanel();
   const id = before.warnings[0].decisionId;
 
   assert.deepEqual(await call('deleteDecision', { id }), { deleted: id });
@@ -342,7 +342,7 @@ test('deleting an accepted decision re-runs existing checks', async () => {
 });
 
 test('a dismissed warning stays dismissed after decisions change', async () => {
-  const before = await firebasePanel();
+  const before = await hermesPanel();
   const id = before.warnings[0].decisionId;
   await app.onIssueEvent({ issue: { key: 'DEMO-1' } });
   const dismissed = await call('resolve', { issueKey: 'DEMO-1', decisionId: id, action: 'dismiss' }, 'u-bob');
@@ -353,7 +353,7 @@ test('a dismissed warning stays dismissed after decisions change', async () => {
   const changes = [
     () => call('saveDecision', { title: 'Tabs, not spaces', statement: 'Indent with tabs.', keywords: ['tabs'], status: 'accepted' }, 'u-carol'),
     async () => call('saveDecision', { id, rationale: 'Contract renewed with Acme Bank.' }),
-    async () => call('deleteDecision', { id: (await call('listDecisions', {})).find((d) => /Stripe/.test(d.title)).id }),
+    async () => call('deleteDecision', { id: (await call('listDecisions', {})).find((d) => /Obol Pay/.test(d.title)).id }),
   ];
   for (const change of changes) {
     await change();
@@ -374,33 +374,33 @@ test('a dismissed warning stays dismissed after decisions change', async () => {
 
 test('a non-owner cannot edit or delete a decision', async () => {
   await call('loadSample', {});
-  const d = await auth0();
+  const d = await aegis();
 
-  await assert.rejects(call('saveDecision', { id: d.id, statement: 'Use anything.' }, 'u-mallory'), /Only the owners of "Use Auth0 for all customer login" can edit it/);
-  await assert.rejects(call('deleteDecision', { id: d.id }, 'u-mallory'), /Only the owners of "Use Auth0 for all customer login" can delete it/);
+  await assert.rejects(call('saveDecision', { id: d.id, statement: 'Use anything.' }, 'u-mallory'), /Only the owners of "Use Aegis ID for all customer login" can edit it/);
+  await assert.rejects(call('deleteDecision', { id: d.id }, 'u-mallory'), /Only the owners of "Use Aegis ID for all customer login" can delete it/);
   // No signed-in user is never an owner.
   await assert.rejects(app.handler.saveDecision({ payload: { id: d.id, title: 'x' }, context: {} }), /Only the owners/);
   await assert.rejects(app.handler.deleteDecision({ payload: { id: d.id }, context: {} }), /Only the owners/);
-  assert.deepEqual(await auth0(), d, 'untouched');
+  assert.deepEqual(await aegis(), d, 'untouched');
 
   await assert.rejects(call('saveDecision', { id: 'nope', title: 'x', statement: 'y' }), /no longer exists/);
   assert.equal((await call('listDecisions', {})).length, SAMPLE_DECISIONS.length, 'an unknown id does not create a decision');
 });
 
 test('an edit cannot change status, owners or what a proposal supersedes', async () => {
-  const { warnings } = await firebasePanel();
-  const { proposal } = await call('resolve', { issueKey: 'DEMO-1', decisionId: warnings[0].decisionId, action: 'propose', statement: 'Move to Firebase' }, 'u-bob');
+  const { warnings } = await hermesPanel();
+  const { proposal } = await call('resolve', { issueKey: 'DEMO-1', decisionId: warnings[0].decisionId, action: 'propose', statement: 'Move to Hermes' }, 'u-bob');
 
   // Bob owns his proposal, so he may reword it, but not accept it or cut the old decision's owners out.
-  const r = await call('saveDecision', { id: proposal.id, statement: 'Move login to Firebase Auth', status: 'accepted', owners: ['u-mallory'], supersedes: null, decidedAt: '2020-01-01T00:00:00.000Z' }, 'u-bob');
-  assert.equal(r.statement, 'Move login to Firebase Auth');
+  const r = await call('saveDecision', { id: proposal.id, statement: 'Move login to Hermes Auth', status: 'accepted', owners: ['u-mallory'], supersedes: null, decidedAt: '2020-01-01T00:00:00.000Z' }, 'u-bob');
+  assert.equal(r.statement, 'Move login to Hermes Auth');
   assert.equal(r.status, 'proposed');
   assert.deepEqual(r.owners, ['u-bob']);
   assert.equal(r.supersedes, warnings[0].decisionId);
   assert.equal(r.decidedAt, null);
   assert.equal(r.createdBy, 'u-bob');
   await assert.rejects(call('setStatus', { id: proposal.id, status: 'accepted' }, 'u-bob'), /Only the owners/);
-  assert.equal((await auth0()).status, 'accepted');
+  assert.equal((await aegis()).status, 'accepted');
 });
 
 test('scope from the form (comma separated) makes decisions-for-path work', async () => {
@@ -427,9 +427,9 @@ test('MCP/Rovo actions return useful text', async () => {
   await call('loadSample', {});
   const out = JSON.parse(await app.actionDecisionsForPath({ path: 'src/api/graphql/schema.ts' }));
   assert.ok(out.some((d) => /REST/.test(d.title)));
-  const list = JSON.parse(await app.actionListDecisions({ query: 'stripe' }));
-  assert.equal(list[0].title, 'Stripe is our only payment provider');
-  const draft = JSON.parse(await app.actionCheckConflicts({ summary: 'Add PayPal checkout' }));
+  const list = JSON.parse(await app.actionListDecisions({ query: 'obol' }));
+  assert.equal(list[0].title, 'Obol Pay is our only payment provider');
+  const draft = JSON.parse(await app.actionCheckConflicts({ summary: 'Add Coinpurse checkout' }));
   assert.ok(Array.isArray(draft.conflicts));
 });
 
@@ -447,8 +447,8 @@ test('pasted notes become Proposed decisions owned by the caller, who can accept
 
 test('notes do not re-propose decisions the team already has', async () => {
   await call('loadSample', {});
-  extractReply = { decisions: [{ ...KAFKA, title: 'Use Auth0 for all customer login!' }, KAFKA] };
-  const r = await call('importNotes', { input: 'we decided again on Auth0, and agreed on Kafka' });
+  extractReply = { decisions: [{ ...KAFKA, title: 'Use Aegis ID for all customer login!' }, KAFKA] };
+  const r = await call('importNotes', { input: 'we decided again on Aegis ID, and agreed on Kafka' });
   assert.deepEqual(r.decisions.map((d) => d.title), [KAFKA.title]);
 });
 

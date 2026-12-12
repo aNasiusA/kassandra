@@ -17,6 +17,12 @@ const SYNONYMS = {
   auth0: ['auth', 'identity'],
   cognito: ['auth', 'identity'],
   okta: ['auth', 'identity', 'sso'],
+  // Fictional vendors used by the sample project.
+  aegis: ['auth', 'identity', 'sso'],
+  hermes: ['auth', 'identity', 'backend'],
+  obol: ['payment', 'billing', 'checkout'],
+  coinpurse: ['payment', 'billing', 'checkout'],
+  beacon: ['flag', 'feature', 'toggle'],
   db: ['database'],
   database: ['db', 'storage'],
   postgres: ['database', 'sql', 'postgresql'],

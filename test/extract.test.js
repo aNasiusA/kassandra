@@ -16,10 +16,10 @@ test('parseExtraction keeps confident decisions and cleans them up', () => {
 
 test('parseExtraction drops existing titles and repeats, ignoring case and punctuation', () => {
   const out = parseExtraction(reply([
-    { title: 'Use Auth0 for login.', statement: 's', confidence: 1 },
+    { title: 'Use Aegis ID for login.', statement: 's', confidence: 1 },
     { title: 'Kafka', statement: 's', confidence: 1 },
     { title: 'KAFKA!', statement: 's', confidence: 1 },
-  ]), ['use auth0 for login']);
+  ]), ['use aegis id for login']);
   assert.deepEqual(out.map((d) => d.title), ['Kafka']);
 });
 
@@ -33,8 +33,8 @@ test('extractDecisions errors instead of silently finding nothing', async () => 
 });
 
 test('the prompt lists existing decisions and truncates long notes', () => {
-  const p = buildExtractPrompt('x'.repeat(20000), ['Use Auth0'], { title: 'Sync' });
-  assert.match(p, /- Use Auth0/);
+  const p = buildExtractPrompt('x'.repeat(20000), ['Use Aegis ID'], { title: 'Sync' });
+  assert.match(p, /- Use Aegis ID/);
   assert.match(p, /Title: Sync/);
   assert.ok(p.length < 12200);
 });

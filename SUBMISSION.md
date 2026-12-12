@@ -101,7 +101,7 @@ Suggested run (about 3½ min):
 3. 1:15–2:15 Jira: create an issue that reverses it → panel warning with reasoning and owner → propose a change → owner accepts → old decision superseded.
 4. 2:15–3:00 Rovo agent: "does this ticket go against anything we decided?" and Claude Code over MCP: "which decisions apply to src/auth?".
 5. 3:00–3:30 How it works (two-stage check, nothing enforced until accepted). Close on "Don't be Troy."
-The rules bar third-party trademarks in the video, so rename the sample vendors (Auth0, Firebase, Stripe…) before recording.
+The sample data uses made-up vendors (Aegis ID, Hermes, Obol Pay, Beacon), as the rules bar third-party trademarks in the video. Record on a site without the older sample data.
 
 ---
 
@@ -137,7 +137,7 @@ Requirements: a Jira Cloud site with Confluence on the same site (a free Atlassi
    Within about 5 minutes the decision appears on the Decisions page, Proposed tab, linked to the page.
    To skip the wait, paste the page link into "Import from notes" on the Decisions page.
 6. Rovo: open Rovo chat, pick the Kassandra agent, and ask "Does KAN-1 go against anything we decided?".
-7. MCP: connect an MCP client to the site's Rovo MCP server; the tools are check-conflicts, decisions-for-path and list-decisions.
+7. MCP: a site admin turns on the app's tools for external clients (Atlassian Administration > Apps > Sites > your site > Connected apps > Kassandra > Tools). Then in Claude Code: claude mcp add --transport http kassandra https://mcp.atlassian.com/forge/2651ce65-28fa-4cfa-87f8-0f928e558bfb and run /mcp to sign in. Tools: check-conflicts, decisions-for-path, list-decisions. The skill file skills/kassandra/SKILL.md in the repository tells the agent when to use them.
 
 No credentials or third-party services are needed. The AI runs on Forge LLM (no external API keys).
 ```

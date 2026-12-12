@@ -2,6 +2,14 @@ app:
   id: ari:cloud:ecosystem::app/2651ce65-28fa-4cfa-87f8-0f928e558bfb
   runtime:
     name: nodejs22.x
+  rovo:
+    tag: kssndr
+    description: Team decisions and the reasons behind them; warns before new work reverses one.
+    keywords:
+      - decisions
+      - adr
+      - conflicts
+      - jira
   storage:
     classifications:
       - ugc

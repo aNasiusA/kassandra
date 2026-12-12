@@ -30,7 +30,17 @@ npx forge register            # replaces app.id in manifest.yml
 npx forge deploy && npx forge install   # pick your developer site, Jira
 ```
 
-Demo on a blank site: open any project → **Decisions** → **Load sample project**. It loads 5 decisions and creates 3 issues; "Migrate login to Firebase" gets the warning.
+Demo on a blank site: open any project → **Decisions** → **Load sample project**. It loads 5 decisions and creates 3 issues; "Migrate login to Hermes" gets the warning.
+
+## Use it from Claude Code or another MCP client
+
+A site admin turns on the app's tools for external MCP clients (Atlassian Administration → Apps → Sites → your site → Connected apps → Kassandra → Tools). Then:
+
+```bash
+claude mcp add --transport http kassandra https://mcp.atlassian.com/forge/2651ce65-28fa-4cfa-87f8-0f928e558bfb
+```
+
+Run `/mcp` to sign in. [`skills/kassandra/SKILL.md`](skills/kassandra/SKILL.md) tells an agent when to call the tools and what to do with a conflict; copy it into your agent's skills folder (for Claude Code, `~/.claude/skills/kassandra/`).
 
 ## Layout
 

@@ -7,9 +7,9 @@ import { SAMPLE_DECISIONS, SAMPLE_ISSUES } from '../src/lib/sample.js';
 const decisions = SAMPLE_DECISIONS.map((d, i) => ({ ...d, id: `d${i}`, status: 'accepted', scope: {} }));
 const issue = (i) => ({ key: `DEMO-${i}`, projectKey: 'DEMO', labels: [], components: [], ...SAMPLE_ISSUES[i] });
 
-test('Firebase login issue finds the Auth0 decision first', () => {
+test('Hermes login issue finds the Aegis ID decision first', () => {
   const c = findCandidates(issue(0), decisions);
-  assert.equal(c[0].decision.title, 'Use Auth0 for all customer login');
+  assert.equal(c[0].decision.title, 'Use Aegis ID for all customer login');
 });
 
 test('GraphQL issue finds the REST decision first', () => {
@@ -19,7 +19,7 @@ test('GraphQL issue finds the REST decision first', () => {
 
 test('copy change does not reach the LLM for unrelated decisions', () => {
   const c = findCandidates(issue(2), decisions);
-  assert.ok(!c.some((x) => /Postgre|Stripe|GraphQL|LaunchDarkly/.test(x.decision.title)), JSON.stringify(c.map(x=>x.decision.title)));
+  assert.ok(!c.some((x) => /Postgre|Obol Pay|GraphQL|Beacon/.test(x.decision.title)), JSON.stringify(c.map(x=>x.decision.title)));
 });
 
 test('proposed and out-of-scope decisions are skipped', () => {
@@ -50,9 +50,9 @@ test('path globs', () => {
   assert.ok(pathMatches('*.sql', 'schema.sql'));
   assert.ok(!pathMatches('src/auth/**', 'src/billing/x.ts'));
 });
-test('decisions for an auth file include Auth0', () => {
+test('decisions for an auth file include Aegis ID', () => {
   const r = decisionsForPath('src/auth/login.ts', decisions);
-  assert.equal(r[0].decision.title, 'Use Auth0 for all customer login');
+  assert.equal(r[0].decision.title, 'Use Aegis ID for all customer login');
   const ds = [{ ...decisions[3], scope: { paths: ['services/billing/**'] } }];
   assert.ok(decisionsForPath('services/billing/invoice.ts', ds)[0].strong);
 });

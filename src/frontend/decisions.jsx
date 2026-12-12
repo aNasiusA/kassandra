@@ -7,6 +7,8 @@ import ForgeReconciler, {
 import { invoke } from '@forge/bridge';
 
 const row = xcss({ padding: 'space.150', borderBottomColor: 'color.border', borderBottomWidth: 'border.width', borderBottomStyle: 'solid' });
+const fullWidth = xcss({ width: '100%' });
+const emptyPad = xcss({ paddingBlock: 'space.200' });
 const STATUS_LOZENGE = { accepted: 'success', proposed: 'inprogress', superseded: 'moved', rejected: 'removed' };
 
 const csv = (list) => (list || []).join(', ');
@@ -171,13 +173,13 @@ function DecisionRow({ d, all, canEdit, onStatus, onEdit, onDelete }) {
         {d.evidence ? <Text size="small" color="color.text.subtle">Notes say: <Text as="em">“{d.evidence}”</Text></Text> : null}
         {replaces ? <Text size="small">Replaces: {replaces.title}</Text> : null}
         {scope ? <Text size="small" color="color.text.subtle">Applies to {scope}</Text> : null}
+        <Text size="small" color="color.text.subtlest">
+          {d.source?.type === 'confluence'
+            ? (d.source.url ? <>From <Link href={d.source.url} openNewTab>{d.source.title || 'a Confluence page'}</Link></> : `From ${d.source.title || 'a Confluence page'}`)
+            : sourceLabel(d.source)}
+          {d.decidedAt ? ` · decided ${d.decidedAt.slice(0, 10)}` : ''}
+        </Text>
         <Inline space="space.100" alignBlock="center">
-          <Text size="small" color="color.text.subtlest">
-            {d.source?.type === 'confluence'
-              ? (d.source.url ? <>From <Link href={d.source.url} openNewTab>{d.source.title || 'a Confluence page'}</Link></> : `From ${d.source.title || 'a Confluence page'}`)
-              : sourceLabel(d.source)}
-            {d.decidedAt ? ` · decided ${d.decidedAt.slice(0, 10)}` : ''}
-          </Text>
           {d.status === 'proposed' ? (
             <>
               <Button spacing="compact" appearance="primary" onClick={() => onStatus(d.id, 'accepted')}>Accept</Button>
@@ -248,9 +250,18 @@ function App() {
   }
   if (!decisions) return <Spinner label="Loading decisions" />;
   const by = (s) => decisions.filter((d) => d.status === s);
-  const list = (items) => items.length ? items.map((d) => (
-    <DecisionRow key={d.id} d={d} all={decisions} canEdit={Boolean(ctx?.accountId) && (d.owners || []).includes(ctx.accountId)} onStatus={onStatus} onEdit={setEditing} onDelete={setDeleting} />
-  )) : <Text color="color.text.subtlest">Nothing here.</Text>;
+  // A TabPanel lays its children out in a row, so the rows need their own full-width column.
+  const list = (items) => (
+    <Box xcss={fullWidth}>
+      {items.length ? (
+        <Stack space="space.0">
+          {items.map((d) => (
+            <DecisionRow key={d.id} d={d} all={decisions} canEdit={Boolean(ctx?.accountId) && (d.owners || []).includes(ctx.accountId)} onStatus={onStatus} onEdit={setEditing} onDelete={setDeleting} />
+          ))}
+        </Stack>
+      ) : <Box xcss={emptyPad}><Text color="color.text.subtlest">Nothing here.</Text></Box>}
+    </Box>
+  );
 
   return (
     <Stack space="space.200">

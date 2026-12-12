@@ -11,7 +11,7 @@ Kassandra is an Atlassian Forge app for Jira (runtime `nodejs22.x`). It stores t
 ```bash
 npm test                                                   # all tests (Forge modules mocked, no site needed)
 node --test --experimental-test-module-mocks test/match.test.js        # one file
-node --test --experimental-test-module-mocks --test-name-pattern="Auth0" test/*.test.js   # one test by name
+node --test --experimental-test-module-mocks --test-name-pattern="Aegis" test/*.test.js   # one test by name
 npx forge deploy && npx forge install --upgrade            # same as `npm run deploy`
 npx forge tunnel                                           # live-reload against a dev site
 npx forge logs                                             # trigger/resolver console output
@@ -43,5 +43,5 @@ Pipeline: **Detect → Warn → Resolve**.
 
 - `package.json` is `"type": "module"`, but `@forge/resolver` and `@forge/api` are CommonJS: unwrap with `Module.default ?? Module` (see `index.js`, `jira.js`). Keep this when adding imports from those packages.
 - `test/flow.test.js` mocks `@forge/kvs`, `@forge/api`, `@forge/llm`, `@forge/resolver` with `namedExports`/`defaultExport` (not the newer `exports` option) and then dynamically imports `src/index.js`. Its `asApp`/`asUser` mocks throw on unexpected calls, so using the wrong client fails tests. New Forge calls need matching mock routes.
-- The mock LLM asserts the cheapest model (`haiku-x`) is chosen and only reports a conflict for Auth0 decision vs. Firebase work; sample data lives in `src/lib/sample.js` and is shared by tests and the "Load sample project" button.
-- Demo: on a Jira site, open a project → **Decisions** → **Load sample project**; the "Migrate login to Firebase" issue gets the warning.
+- The mock LLM asserts the cheapest model (`haiku-x`) is chosen and only reports a conflict for the Aegis ID decision vs. Hermes work; sample data lives in `src/lib/sample.js` and uses made-up vendor names (Aegis ID, Hermes, Obol Pay, Beacon) so demos show no third-party trademarks and is shared by tests and the "Load sample project" button.
+- Demo: on a Jira site, open a project → **Decisions** → **Load sample project**; the "Migrate login to Hermes" issue gets the warning.
