@@ -11,6 +11,7 @@ let llmCalls = 0;
 const pages = new Map(); // Confluence page id -> { title, text, ownerId }
 let extractReply = null; // what the mock model "finds" in meeting notes
 let nextIssue = 1;
+const props = new Map(); // Jira app properties (the shared copy of the decisions)
 
 // Mentions read back as [~accountid:X] so assertions can stay on plain text.
 const adfText = (doc) => doc.content.map((c) => c.content.map((n) => (n.type === 'mention' ? `[~accountid:${n.attrs.id}]` : n.text)).join('')).join('\n\n');
@@ -38,6 +39,9 @@ const asApp = () => ({
   },
   requestJira: async (path, opts = {}) => {
     const p = String(path);
+    const prop = p.match(/^\/rest\/forge\/1\/app\/properties\/(.+)$/)?.[1];
+    if (prop && opts.method === 'PUT') { props.set(prop, JSON.parse(opts.body)); return { ok: true, status: 200, json: async () => ({}) }; }
+    if (prop) return props.has(prop) ? { ok: true, status: 200, json: async () => ({ key: prop, value: JSON.stringify(props.get(prop)) }) } : { ok: false, status: 404, json: async () => ({}) };
     if (p.includes('/comment')) { commentBodies.push(JSON.parse(opts.body)); comments.push(adfText(JSON.parse(opts.body).body)); return { ok: true, json: async () => ({}) }; }
     const key = p.match(/issue\/([A-Z]+-\d+)/)?.[1];
     const i = key && issues.get(key);
@@ -102,6 +106,7 @@ beforeEach(() => {
   commentBodies.length = 0;
   created.length = 0;
   nextIssue = 1;
+  props.clear();
   pages.clear();
   extractReply = null;
 });
@@ -540,4 +545,57 @@ test('checkIdea checks free text without a ticket and stores nothing', async () 
   assert.equal(db.size, before, 'nothing saved');
   assert.deepEqual(await call('checkIdea', { text: 'Update password reset email copy' }), []);
   await assert.rejects(call('checkIdea', { text: '  ' }), /Describe the planned work/);
+});
+
+// Rovo MCP runs the actions in the app's Confluence installation, whose storage is separate.
+const CONFLUENCE = { installContext: 'ari:cloud:confluence::site/s1', principal: { accountId: 'u-eve' } };
+
+test('agent actions outside Jira read the copy the Jira side publishes', async () => {
+  await call('loadSample', { projectKey: 'DEMO' });
+  const jiraDecisions = await call('listDecisions', {});
+  // The Confluence installation's storage is empty: only the published copy can answer.
+  const saved = new Map(db);
+  db.clear();
+  const list = JSON.parse(await app.actionListDecisions({ query: 'obol' }, CONFLUENCE));
+  assert.equal(list[0].title, 'Obol Pay is our only payment provider');
+  assert.equal(JSON.parse(await app.actionListDecisions({}, CONFLUENCE)).length, jiraDecisions.length);
+  const path = JSON.parse(await app.actionDecisionsForPath({ path: 'src/payments/checkout.ts' }, CONFLUENCE));
+  assert.ok(path.some((d) => d.title === 'Obol Pay is our only payment provider'), 'payments path finds the payment decision');
+  const byKey = JSON.parse(await app.actionCheckConflicts({ issueKey: 'DEMO-1' }, CONFLUENCE));
+  assert.equal(byKey.conflicts[0].decision, 'Use Aegis ID for all customer login');
+  const draft = JSON.parse(await app.actionCheckConflicts({ summary: 'Migrate login to Hermes', description: 'Move customer login onto Hermes Auth.' }, CONFLUENCE));
+  assert.equal(draft.conflicts.length, 1);
+  assert.equal(db.size, 0, 'nothing written to the Confluence installation');
+  for (const [k, v] of saved) db.set(k, v);
+});
+
+test('the shared copy follows every change on the Jira side', async () => {
+  await call('loadSample', {});
+  const shared = () => props.get('kassandra-decisions').decisions;
+  assert.equal(shared().length, SAMPLE_DECISIONS.length);
+  const d = await aegis();
+  await call('saveDecision', { id: d.id, rationale: 'Edited reasoning.' });
+  assert.equal(shared().find((x) => x.id === d.id).rationale, 'Edited reasoning.');
+  await call('deleteDecision', { id: d.id });
+  assert.equal(shared().length, SAMPLE_DECISIONS.length - 1);
+  assert.equal(JSON.parse(await app.actionListDecisions({ query: 'aegis' }, CONFLUENCE)).length, 0);
+});
+
+test('agent actions outside Jira do not save decisions', async () => {
+  extractReply = { decisions: [{ title: 'Events go through the bus', statement: 'x', rationale: 'y', keywords: [], confidence: 0.9, quote: 'q' }] };
+  const logged = JSON.parse(await app.actionLogDecision({ title: 'T', statement: 'S' }, CONFLUENCE));
+  assert.equal(logged.created, null);
+  assert.match(logged.note, /only works from Kassandra in Jira/);
+  const extracted = JSON.parse(await app.actionExtractDecisions({ notes: 'agreed: bus' }, CONFLUENCE));
+  assert.deepEqual(extracted.proposed, []);
+  assert.equal(db.size, 0);
+});
+
+test('the shared copy stays under the app property limit', async () => {
+  const { snapshot } = await import('../src/lib/shared.js');
+  const big = Array.from({ length: 200 }, (_, i) => ({ id: `d${i}`, title: `Decision ${i}`, statement: 's'.repeat(150), rationale: 'r'.repeat(300), keywords: ['k'], status: i < 20 ? 'accepted' : 'proposed' }));
+  const snap = snapshot(big);
+  assert.ok(JSON.stringify(snap).length < 32768);
+  assert.equal(snap.decisions.filter((d) => d.status === 'accepted').length, 20, 'accepted decisions are always kept');
+  assert.ok(snap.decisions.filter((d) => d.status === 'accepted').every((d) => d.rationale), 'accepted keep their reasoning');
 });

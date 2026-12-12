@@ -1,6 +1,7 @@
 // Decision and check-result persistence in Forge KVS.
 // Keys: decision:<id>   check:<issueKey>   notes:<source>
 import { kvs, WhereConditions } from '@forge/kvs';
+import { publishDecisions } from './shared.js';
 
 const DECISION = 'decision:';
 const CHECK = 'check:';
@@ -53,6 +54,7 @@ export async function saveDecision(input, actorId) {
   };
   if (!d.title || !d.statement) throw new Error('A decision needs a title and a statement.');
   await kvs.set(DECISION + d.id, d);
+  await publish();
   return d;
 }
 
@@ -62,10 +64,18 @@ export async function setStatus(id, status, extra = {}) {
   const next = { ...d, ...extra, status, updatedAt: new Date().toISOString() };
   if (status === 'accepted' && !d.decidedAt) next.decidedAt = next.updatedAt;
   await kvs.set(DECISION + id, next);
+  await publish();
   return next;
 }
 
-export const deleteDecision = (id) => kvs.delete(DECISION + id);
+export async function deleteDecision(id) {
+  await kvs.delete(DECISION + id);
+  await publish();
+}
+
+// Every write refreshes the copy that Rovo and MCP calls in other installations read (shared.js).
+// Writes only happen in the Jira installation: the agent actions refuse to save anywhere else.
+export const publish = async () => publishDecisions(await listDecisions());
 
 export const getCheck = (issueKey) => kvs.get(CHECK + issueKey);
 export const saveCheck = (issueKey, check) => kvs.set(CHECK + issueKey, check);

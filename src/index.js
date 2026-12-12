@@ -1,6 +1,6 @@
 import ResolverModule from '@forge/resolver';
 import { checkIssue, currentCheck, openWarnings } from './lib/check.js';
-import { listDecisions, getDecision, saveDecision, setStatus, getCheck, saveCheck, deleteDecision } from './lib/store.js';
+import { listDecisions, getDecision, saveDecision, setStatus, getCheck, saveCheck, deleteDecision, publish } from './lib/store.js';
 import { getIssue, addComment, createIssue } from './lib/jira.js';
 import { decisionsForPath, findCandidates } from './lib/match.js';
 import { judgeCandidates, isWarning } from './lib/judge.js';
@@ -8,6 +8,7 @@ import { ask } from './lib/llm.js';
 import { SAMPLE_DECISIONS, SAMPLE_ISSUES } from './lib/sample.js';
 import { importNotes, importConfluencePage, scanRecentPages } from './lib/notes.js';
 import { pageIdFrom } from './lib/confluence.js';
+import { inJira, readSharedDecisions } from './lib/shared.js';
 
 // ---------- UI resolver (issue panel + admin page) ----------
 // @forge/resolver is CommonJS. With "type": "module" the bundler hands us module.exports, not the class.
@@ -226,6 +227,8 @@ export async function onNotesScan(event, context) {
     return;
   }
   const r = await scanRecentPages();
+  // Also refreshes the shared copy, so a site upgraded from an older version gets one without an edit.
+  await publish();
   console.log(`Kassandra notes scan (${install || 'install unknown'}): ${JSON.stringify(r)}`);
 }
 
@@ -234,9 +237,9 @@ const toText = (o) => JSON.stringify(o, null, 2);
 
 // Free-text check: planned work that has no ticket yet (the Decisions page's "Check an idea",
 // or a coding agent asking before it starts). Nothing is stored. Conflicts come first.
-async function checkIdea({ summary, description, projectKey }) {
-  const issue = { key: 'DRAFT', projectKey, summary: String(summary || ''), description: String(description || ''), labels: [], components: [] };
-  const decisions = await listDecisions({ status: 'accepted' });
+async function checkIdea({ summary, description, projectKey, labels = [], components = [] }, decisions) {
+  const issue = { key: 'DRAFT', projectKey, summary: String(summary || ''), description: String(description || ''), labels, components };
+  decisions = decisions || (await listDecisions({ status: 'accepted' }));
   const judged = await judgeCandidates(issue, findCandidates(issue, decisions), ask);
   const byId = Object.fromEntries(decisions.map((d) => [d.id, d]));
   return judged
@@ -248,32 +251,47 @@ async function checkIdea({ summary, description, projectKey }) {
     .sort((a, b) => Number(b.warning) - Number(a.warning));
 }
 
-export async function actionCheckConflicts(payload) {
+// Rovo and MCP calls may run in the app's Confluence installation, whose storage is empty
+// (storage is per installation). There they read the copy the Jira installation publishes.
+const agentDecisions = (context, opts = {}) => (inJira(context) ? listDecisions(opts) : readSharedDecisions(opts));
+
+const logAction = (name, context) =>
+  console.log(`Kassandra action ${name}: ${inJira(context) ? 'jira storage' : 'shared copy'} (${context?.installContext || 'install unknown'})`);
+
+const NEEDS_JIRA = 'Saving decisions only works from Kassandra in Jira (this request reached the app in another product). Open a Jira project → Decisions, or ask the Kassandra agent from Jira.';
+
+export async function actionCheckConflicts(payload, context) {
+  logAction('check-conflicts', context);
   const { issueKey, summary, description } = payload;
   let result;
-  if (issueKey) {
+  if (issueKey && inJira(context)) {
     const check = await checkIssue(issueKey);
     result = check.results.map((r) => ({ decision: r.decision.title, verdict: r.verdict, warning: r.warning, explanation: r.explanation, reasoning: r.decision.rationale }));
   } else {
-    result = (await checkIdea({ summary, description, projectKey: payload.projectKey }))
+    // Outside Jira nothing is cached: an issue is read and judged like a draft against the shared copy.
+    const work = issueKey ? await getIssue(issueKey) : { summary, description, projectKey: payload.projectKey };
+    result = (await checkIdea(work, await agentDecisions(context, { status: 'accepted' })))
       .map((r) => ({ decision: r.title, verdict: r.verdict, warning: r.warning, explanation: r.explanation, reasoning: r.rationale }));
   }
   return toText({ conflicts: result.filter((r) => r.warning), related: result.filter((r) => !r.warning) });
 }
 
-export async function actionDecisionsForPath({ path }) {
-  const hits = decisionsForPath(String(path || ''), await listDecisions({ status: 'accepted' }));
+export async function actionDecisionsForPath({ path }, context) {
+  logAction('decisions-for-path', context);
+  const hits = decisionsForPath(String(path || ''), await agentDecisions(context, { status: 'accepted' }));
   return toText(hits.map(({ decision: d, reason }) => ({ title: d.title, decision: d.statement, reasoning: d.rationale, why: reason, decidedAt: d.decidedAt })));
 }
 
-export async function actionListDecisions({ query, status }) {
-  const all = await listDecisions(status ? { status } : {});
+export async function actionListDecisions({ query, status }, context) {
+  logAction('list-decisions', context);
+  const all = await agentDecisions(context, status ? { status } : {});
   const q = String(query || '').toLowerCase();
-  const hits = q ? all.filter((d) => `${d.title} ${d.statement} ${d.rationale} ${d.keywords.join(' ')}`.toLowerCase().includes(q)) : all;
+  const hits = q ? all.filter((d) => `${d.title} ${d.statement} ${d.rationale} ${(d.keywords || []).join(' ')}`.toLowerCase().includes(q)) : all;
   return toText(hits.slice(0, 25).map((d) => ({ id: d.id, title: d.title, status: d.status, decision: d.statement, reasoning: d.rationale, decidedAt: d.decidedAt, source: d.source })));
 }
 
 export async function actionLogDecision(payload, context) {
+  if (!inJira(context)) return toText({ created: null, note: NEEDS_JIRA });
   const d = await saveDecision(
     { title: payload.title, statement: payload.statement, rationale: payload.rationale, keywords: String(payload.keywords || '').split(','), status: 'proposed', source: { type: 'rovo' } },
     context?.principal?.accountId,
@@ -282,6 +300,7 @@ export async function actionLogDecision(payload, context) {
 }
 
 export async function actionExtractDecisions(payload, context) {
+  if (!inJira(context)) return toText({ proposed: [], note: NEEDS_JIRA });
   const { notes, pageUrl } = payload || {};
   const accountId = context?.principal?.accountId;
   const pageId = pageIdFrom(pageUrl);
