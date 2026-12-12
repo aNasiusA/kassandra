@@ -115,7 +115,10 @@ export function findCandidates(issue, decisions, { limit = 5, minScore = 2 } = {
 
 /** Stable hash of the parts of an issue that the check depends on, to skip unchanged re-checks. */
 export function contentHash(issue) {
-  const s = [issue.summary, issue.description, (issue.labels || []).join(','), (issue.components || []).join(',')].join('\u0001');
+  return hashString([issue.summary, issue.description, (issue.labels || []).join(','), (issue.components || []).join(',')].join('\u0001'));
+}
+
+export function hashString(s) {
   let h = 5381;
   for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
   return (h >>> 0).toString(36);
@@ -141,4 +144,18 @@ export function decisionsForPath(path, decisions) {
     if (byPath.length || byTopic.length) out.push({ decision: d, reason: byPath.length ? `path ${byPath[0]}` : `topic ${byTopic.join(', ')}`, strong: byPath.length > 0 });
   }
   return out.sort((a, b) => Number(b.strong) - Number(a.strong));
+}
+
+/**
+ * Stable fingerprint of the accepted decisions a check is judged against. A saved check is stale
+ * when this changes (a decision added, accepted, superseded, edited or deleted), even if the issue
+ * itself did not. Only fields that affect matching or judging are included, so touching
+ * `updatedAt` alone does not force a re-judge.
+ */
+export function decisionsVersion(decisions) {
+  const parts = decisions
+    .filter((d) => d.status === 'accepted')
+    .map((d) => JSON.stringify([d.id, d.title, d.statement, d.rationale, d.keywords, d.scope, d.decidedAt]))
+    .sort();
+  return hashString(parts.join('\u0002'));
 }

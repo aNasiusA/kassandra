@@ -56,3 +56,14 @@ test('decisions for an auth file include Auth0', () => {
   const ds = [{ ...decisions[3], scope: { paths: ['services/billing/**'] } }];
   assert.ok(decisionsForPath('services/billing/invoice.ts', ds)[0].strong);
 });
+
+import { decisionsVersion } from '../src/lib/match.js';
+test('decisionsVersion tracks the accepted set, not order or bookkeeping', () => {
+  const v = decisionsVersion(decisions);
+  assert.equal(decisionsVersion([...decisions].reverse()), v, 'order does not matter');
+  assert.equal(decisionsVersion(decisions.map((d) => ({ ...d, updatedAt: 'later' }))), v, 'updatedAt alone does not matter');
+  assert.equal(decisionsVersion([...decisions, { ...decisions[0], id: 'p', status: 'proposed' }]), v, 'proposals do not count');
+  assert.notEqual(decisionsVersion(decisions.slice(1)), v, 'removal / supersede');
+  assert.notEqual(decisionsVersion([...decisions, { ...decisions[0], id: 'new' }]), v, 'addition');
+  assert.notEqual(decisionsVersion(decisions.map((d, i) => (i ? d : { ...d, statement: 'changed' }))), v, 'edit');
+});

@@ -33,6 +33,11 @@ modules:
       filter:
         ignoreSelf: true
 
+  scheduledTrigger:
+    - key: kassandra-notes-scan
+      function: notes-scan
+      interval: fiveMinute
+
   llm:
     - key: kassandra-llm
       model:
@@ -91,6 +96,23 @@ modules:
           type: string
           required: false
           description: accepted, proposed, superseded or rejected. Leave empty for all.
+    - key: extract-decisions
+      name: Find decisions in meeting notes
+      function: action-extract
+      actionVerb: CREATE
+      description: Read meeting notes, pasted or from a Confluence page, and save the
+        decisions the team made in them as Proposed, for an owner to accept.
+      inputs:
+        notes:
+          title: Notes
+          type: string
+          required: false
+          description: The meeting notes text. Leave empty when giving a page link.
+        pageUrl:
+          title: Confluence page
+          type: string
+          required: false
+          description: Link to, or id of, a Confluence page with the notes.
     - key: log-decision
       name: Log a team decision
       function: action-log
@@ -129,11 +151,13 @@ modules:
         - Does this ticket go against anything we decided?
         - Why did we choose Auth0?
         - What decisions apply to src/auth?
+        - Find the decisions in this meeting's notes
       actions:
         - check-conflicts
         - decisions-for-path
         - list-decisions
         - log-decision
+        - extract-decisions
 
   rovo:mcp:
     - key: kassandra-mcp
@@ -156,6 +180,10 @@ modules:
       handler: index.actionListDecisions
     - key: action-log
       handler: index.actionLogDecision
+    - key: notes-scan
+      handler: index.onNotesScan
+    - key: action-extract
+      handler: index.actionExtractDecisions
 
 resources:
   - key: panel
@@ -173,3 +201,5 @@ permissions:
     - write:jira-work
     - read:jira-user
     - storage:app
+    - read:page:confluence
+    - search:confluence

@@ -53,6 +53,9 @@ export async function judgeCandidates(issue, candidates, chat) {
       return { decisionId: c.decision.id, ...v, matched: c.matched, judgedBy: 'llm' };
     }),
   );
+  settled.forEach((s, i) => {
+    if (s.status === 'rejected') console.error(`Kassandra judge failed for decision ${candidates[i].decision.id}:`, s.reason?.message || s.reason);
+  });
   return settled.map((s, i) =>
     s.status === 'fulfilled'
       ? s.value

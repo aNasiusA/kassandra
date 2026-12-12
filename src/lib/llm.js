@@ -13,11 +13,11 @@ async function pickModel() {
   return cachedModel;
 }
 
-export async function ask(system, user) {
+export async function ask(system, user, { maxTokens = 300 } = {}) {
   const res = await chat({
     model: await pickModel(),
     temperature: 0,
-    max_completion_tokens: 300,
+    max_completion_tokens: maxTokens,
     messages: [
       { role: 'system', content: [{ type: 'text', text: system }] },
       { role: 'user', content: [{ type: 'text', text: user }] },

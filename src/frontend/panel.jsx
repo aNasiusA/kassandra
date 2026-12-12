@@ -84,17 +84,57 @@ function App() {
 
   if (!state && !error) return <Inline space="space.100" alignBlock="center"><Spinner size="small" /><Text>Checking past decisions…</Text></Inline>;
 
-  const { check, warnings = [] } = state || {};
+  const { check, warnings = [], proposals = [] } = state || {};
   const related = (check?.results || []).filter((r) => !r.warning);
-  const resolved = (check?.results || []).filter((r) => r.warning && check.resolutions?.[r.decisionId]);
+  // Proposals get their own messages below, so the Resolved list only shows follow and dismiss.
+  const resolved = (check?.results || []).filter((r) => r.warning && check.resolutions?.[r.decisionId] && check.resolutions[r.decisionId].action !== 'propose');
+  const pending = proposals.filter((p) => p.status === 'proposed');
+  const accepted = proposals.filter((p) => p.status === 'accepted');
+  const rejected = proposals.filter((p) => p.status === 'rejected');
+  const allClear = check && !warnings.length && !pending.length;
 
   return (
     <Stack space="space.200">
       {error ? <SectionMessage appearance="error"><Text>{error}</Text></SectionMessage> : null}
 
+      {rejected.map((p) => (
+        <SectionMessage key={p.proposalId} appearance="error" title={`Change rejected: ${p.decisionTitle}`}>
+          <Text>The decision owner kept the current decision, so it still applies to this issue.</Text>
+        </SectionMessage>
+      ))}
+
       {warnings.map((w) => <Warning key={w.decisionId} w={w} onResolve={onResolve} busy={busy} />)}
 
-      {check && !warnings.length ? (
+      {pending.map((p) => (
+        <SectionMessage key={p.proposalId} appearance="information" title="Change proposed: waiting for the decision owner">
+          <Stack space="space.100">
+            <Text>This issue goes against “{p.decisionTitle}”. That decision still applies until an owner accepts the change.</Text>
+            <Box xcss={card}>
+              <Stack space="space.075">
+                <Text weight="semibold">Proposed</Text>
+                <Text>{p.statement}</Text>
+                <Inline space="space.100" alignBlock="center">
+                  <Text size="small" color="color.text.subtlest">Proposed {ago(p.at)} · owner</Text>
+                  {p.owners.slice(0, 2).map((o) => <User key={o} accountId={o} />)}
+                </Inline>
+              </Stack>
+            </Box>
+          </Stack>
+        </SectionMessage>
+      ))}
+
+      {allClear && accepted.length ? (
+        <SectionMessage appearance="success" title="Decision updated">
+          <Stack space="space.075">
+            {accepted.map((p) => (
+              <Text key={p.proposalId}>“{p.decisionTitle}” was replaced by the change proposed here: {p.statement}</Text>
+            ))}
+            <Text>This issue now fits the team's current decisions.</Text>
+          </Stack>
+        </SectionMessage>
+      ) : null}
+
+      {allClear && !accepted.length ? (
         <SectionMessage appearance="success" title="No conflicts with past decisions">
           <Text>Checked against {check.decisionsConsidered} accepted decision{check.decisionsConsidered === 1 ? '' : 's'}.</Text>
         </SectionMessage>
@@ -105,8 +145,8 @@ function App() {
           <Heading size="xsmall">Resolved</Heading>
           {resolved.map((r) => (
             <Inline key={r.decisionId} space="space.100" alignBlock="center">
-              <Lozenge appearance={{ follow: 'success', propose: 'inprogress', dismiss: 'default' }[check.resolutions[r.decisionId].action]}>
-                {{ follow: 'Following', propose: 'Change proposed', dismiss: 'Dismissed' }[check.resolutions[r.decisionId].action]}
+              <Lozenge appearance={{ follow: 'success', dismiss: 'default' }[check.resolutions[r.decisionId].action]}>
+                {{ follow: 'Following', dismiss: 'Dismissed' }[check.resolutions[r.decisionId].action]}
               </Lozenge>
               <Text>{r.decision.title}</Text>
             </Inline>

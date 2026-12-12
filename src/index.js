@@ -1,11 +1,13 @@
 import ResolverModule from '@forge/resolver';
-import { checkIssue, openWarnings } from './lib/check.js';
+import { checkIssue, currentCheck, openWarnings } from './lib/check.js';
 import { listDecisions, getDecision, saveDecision, setStatus, getCheck, saveCheck, deleteDecision } from './lib/store.js';
 import { getIssue, addComment, createIssue } from './lib/jira.js';
 import { decisionsForPath, findCandidates } from './lib/match.js';
 import { judgeCandidates, isWarning } from './lib/judge.js';
 import { ask } from './lib/llm.js';
 import { SAMPLE_DECISIONS, SAMPLE_ISSUES } from './lib/sample.js';
+import { importNotes, importConfluencePage, scanRecentPages } from './lib/notes.js';
+import { pageIdFrom } from './lib/confluence.js';
 
 // ---------- UI resolver (issue panel + admin page) ----------
 // @forge/resolver is CommonJS. With "type": "module" the bundler hands us module.exports, not the class.
@@ -14,14 +16,44 @@ const resolver = new Resolver();
 
 resolver.define('getPanel', async ({ payload, context }) => {
   const issueKey = payload.issueKey || context.extension.issue.key;
-  const check = (await getCheck(issueKey)) || (await checkIssue(issueKey));
-  return { check, warnings: openWarnings(check) };
+  const check = await currentCheck(issueKey);
+  return panelState(check);
 });
 
 resolver.define('recheck', async ({ payload, context }) => {
   const check = await checkIssue(payload.issueKey || context.extension.issue.key, { force: true });
-  return { check, warnings: openWarnings(check) };
+  return panelState(check);
 });
+
+// What the issue panel shows. Proposals carry their live status, because an owner accepts or
+// rejects them elsewhere (the Decisions page). A rejected proposal means the original decision
+// still stands, so its warning opens again.
+async function panelState(check) {
+  const proposals = await Promise.all(
+    Object.entries(check.resolutions || {})
+      .filter(([, r]) => r.action === 'propose' && r.proposalId)
+      .map(async ([decisionId, r]) => {
+        const [original, proposal] = await Promise.all([getDecision(decisionId), getDecision(r.proposalId)]);
+        return {
+          decisionId,
+          proposalId: r.proposalId,
+          decisionTitle: original?.title || 'a past decision',
+          statement: proposal?.statement || '',
+          owners: original?.owners || [],
+          status: proposal?.status || 'missing',
+          at: r.at,
+        };
+      }),
+  );
+  const rejected = new Set(proposals.filter((p) => p.status === 'rejected').map((p) => p.decisionId));
+  const warnings = (check.results || []).filter((r) => r.warning && (!check.resolutions?.[r.decisionId] || rejected.has(r.decisionId)));
+  return { check, warnings, proposals };
+}
+
+const shortTitle = (text) => {
+  const t = String(text || '').trim().replace(/\s+/g, ' ').replace(/[.!]+$/, '');
+  return t.length <= 80 ? t : `${t.slice(0, 77).replace(/\s+\S*$/, '')}…`;
+};
 
 // Resolve: follow | dismiss | propose
 resolver.define('resolve', async ({ payload, context }) => {
@@ -36,7 +68,9 @@ resolver.define('resolve', async ({ payload, context }) => {
     // A proposed replacement that the decision owners accept or reject.
     proposal = await saveDecision(
       {
-        title: payload.title || `Revisit: ${decision.title}`,
+        // Name the new decision after what it says. "Revisit: <old title>" read as the old decision
+        // and stacked up ("Revisit: Revisit: ...") when a replacement was itself replaced.
+        title: payload.title || shortTitle(payload.statement || note) || `Change to ${decision.title}`,
         statement: payload.statement || note || '',
         rationale: note || '',
         keywords: decision.keywords,
@@ -58,27 +92,64 @@ resolver.define('resolve', async ({ payload, context }) => {
 
   check.resolutions[decisionId] = { action, note: note || '', by: actor, at: new Date().toISOString(), proposalId: proposal?.id || null };
   await saveCheck(issueKey, check);
-  return { check, warnings: openWarnings(check), proposal };
+  return { ...(await panelState(check)), proposal };
 });
 
 resolver.define('listDecisions', async ({ payload }) => listDecisions(payload || {}));
 
-resolver.define('saveDecision', async ({ payload, context }) => saveDecision(payload, context.accountId));
+const EDITABLE = ['title', 'statement', 'rationale', 'keywords', 'scope'];
+const isOwner = (decision, accountId) => Boolean(accountId) && (decision.owners || []).includes(accountId);
 
-resolver.define('deleteDecision', async ({ payload }) => deleteDecision(payload.id));
+// Create, or edit when an id is given. Only owners may edit, and an edit changes what the decision
+// says and where it applies, never its status, owners or history: those go through setStatus.
+resolver.define('saveDecision', async ({ payload, context }) => {
+  if (!payload?.id) return saveDecision(payload || {}, context.accountId);
+  const existing = await getDecision(payload.id);
+  if (!existing) throw new Error('That decision no longer exists.');
+  if (!isOwner(existing, context.accountId)) throw new Error(`Only the owners of "${existing.title}" can edit it.`);
+  const edits = Object.fromEntries(EDITABLE.filter((k) => payload[k] !== undefined).map((k) => [k, payload[k]]));
+  if (edits.scope) edits.scope = { ...existing.scope, ...edits.scope };
+  return saveDecision({ ...existing, ...edits }, context.accountId);
+});
 
-// Accepting a proposal supersedes the decision it replaces.
-resolver.define('setStatus', async ({ payload }) => {
-  const d = await setStatus(payload.id, payload.status);
-  if (payload.status === 'accepted' && d.supersedes) await setStatus(d.supersedes, 'superseded', { supersededBy: d.id });
+resolver.define('deleteDecision', async ({ payload, context }) => {
+  const existing = await getDecision(payload?.id);
+  if (!existing) throw new Error('That decision no longer exists.');
+  if (!isOwner(existing, context.accountId)) throw new Error(`Only the owners of "${existing.title}" can delete it.`);
+  await deleteDecision(existing.id);
+  return { deleted: existing.id };
+});
+
+// Accepting a proposal supersedes the decision it replaces. Only the people who own the outcome may
+// decide: owners of the superseded decision, or the proposal's own owners if it replaces nothing.
+resolver.define('setStatus', async ({ payload, context }) => {
+  const { id, status } = payload || {};
+  if (!['accepted', 'rejected'].includes(status)) throw new Error(`Proposals can only be accepted or rejected, not "${status}".`);
+  const proposal = await getDecision(id);
+  if (!proposal) throw new Error('That decision no longer exists.');
+  if (proposal.status !== 'proposed') throw new Error(`"${proposal.title}" is already ${proposal.status}; only proposed decisions can be accepted or rejected.`);
+
+  const replaced = proposal.supersedes ? await getDecision(proposal.supersedes) : null;
+  const deciders = replaced ? replaced.owners || [] : proposal.owners || [];
+  if (!context?.accountId || !deciders.includes(context.accountId)) {
+    throw new Error(
+      replaced
+        ? `Only the owners of "${replaced.title}" can ${status === 'accepted' ? 'accept' : 'reject'} a proposal to replace it.`
+        : `Only the owners of "${proposal.title}" can ${status === 'accepted' ? 'accept' : 'reject'} it.`,
+    );
+  }
+
+  const d = await setStatus(id, status);
+  if (status === 'accepted' && replaced) await setStatus(replaced.id, 'superseded', { supersededBy: d.id });
   return d;
 });
 
 resolver.define('loadSample', async ({ payload, context }) => {
   const existing = await listDecisions();
   const titles = new Set(existing.map((d) => d.title));
+  let added = 0;
   for (const d of SAMPLE_DECISIONS) {
-    if (!titles.has(d.title)) await saveDecision({ ...d, status: 'accepted', source: { type: 'sample' } }, context.accountId);
+    if (!titles.has(d.title)) { await saveDecision({ ...d, status: 'accepted', source: { type: 'sample' } }, context.accountId); added++; }
   }
   const created = [];
   if (payload?.projectKey) {
@@ -86,8 +157,25 @@ resolver.define('loadSample', async ({ payload, context }) => {
       const issue = await createIssue(payload.projectKey, i.summary, i.description);
       created.push(issue.key);
     }
+    // Jira treats these issues as the app's own work, so the trigger (ignoreSelf) never sees
+    // them being created. Run the same check-and-comment step here instead.
+    const done = await Promise.allSettled(created.map((key) => checkAndComment(key)));
+    done.forEach((r, i) => { if (r.status === 'rejected') console.error(`Kassandra sample check failed for ${created[i]}:`, r.reason?.message || r.reason); });
   }
-  return { decisions: SAMPLE_DECISIONS.length, issues: created };
+  return { decisions: SAMPLE_DECISIONS.length, added, issues: created };
+});
+
+// Import from meeting notes: a Confluence page link, or pasted text. The caller owns what is found,
+// so they accept or reject each decision on the Proposed tab.
+resolver.define('importNotes', async ({ payload, context }) => {
+  const input = String(payload?.input || '').trim();
+  const pageId = pageIdFrom(input);
+  if (pageId && input.length < 400) {
+    const r = await importConfluencePage(pageId, { actorId: context.accountId, force: true });
+    return { decisions: r.decisions, from: r.page.title };
+  }
+  const decisions = await importNotes({ text: input, source: { type: 'notes' }, owners: context.accountId ? [context.accountId] : [] });
+  return { decisions, from: 'the pasted notes' };
 });
 
 export const handler = resolver.getDefinitions();
@@ -95,18 +183,42 @@ export const handler = resolver.getDefinitions();
 // ---------- Trigger: issue created / updated ----------
 export async function onIssueEvent(event) {
   const key = event.issue?.key;
+  console.log(`Kassandra trigger: ${event.eventType || 'issue event'} on ${key || '(no key)'}`);
   if (!key) return;
-  const before = await getCheck(key);
+  await checkAndComment(key);
+}
+
+// Check an issue and post one Jira comment per conflict not announced before.
+async function checkAndComment(key) {
   const check = await checkIssue(key);
+  console.log(`Kassandra check ${key}: ${check.results?.length ?? 0} candidates, ${openWarnings(check).length} warnings`,
+    JSON.stringify((check.results || []).map((r) => ({ id: r.decisionId, verdict: r.verdict, confidence: r.confidence, by: r.judgedBy, error: r.error }))));
   // Comment once per newly found conflict, so the warning is seen even outside the panel.
-  const seen = new Set((before?.results || []).filter((r) => r.warning).map((r) => r.decisionId));
-  const fresh = openWarnings(check).filter((r) => !seen.has(r.decisionId));
+  const commented = new Set(check.commented || []);
+  const fresh = openWarnings(check).filter((r) => !commented.has(r.decisionId));
   for (const w of fresh) {
     await addComment(
       key,
       `Kassandra: this may go against the team decision "${w.decision.title}" (decided ${w.decision.decidedAt?.slice(0, 10) || 'earlier'}).\n\n${w.explanation}\n\nOpen the Kassandra panel on this issue to follow the decision, propose a change, or dismiss.`,
     );
+    commented.add(w.decisionId);
   }
+  if (fresh.length) await saveCheck(key, { ...check, commented: [...commented] });
+}
+
+// ---------- Scheduled: scan Confluence for new meeting notes ----------
+// Meeting notes become Proposed decisions owned by the page owner. Pages that do not look like
+// notes with a decision in them, and pages that have not changed, cost no LLM call.
+// The app is installed in Jira and Confluence, and each installation runs this trigger with its own
+// storage. Only the Jira one may save, or decisions land where the Jira pages never see them.
+export async function onNotesScan(event, context) {
+  const install = String(context?.installContext || event?.context?.installContext || '');
+  if (install && !install.includes(':jira:')) {
+    console.log(`Kassandra notes scan: skipped outside Jira (${install})`);
+    return;
+  }
+  const r = await scanRecentPages();
+  console.log(`Kassandra notes scan (${install || 'install unknown'}): ${JSON.stringify(r)}`);
 }
 
 // ---------- Rovo actions (also exposed as MCP tools) ----------
@@ -149,6 +261,21 @@ export async function actionLogDecision(payload, context) {
     context?.principal?.accountId,
   );
   return toText({ created: d.id, status: d.status, note: 'Logged as Proposed. An owner accepts it in Kassandra before it is enforced.' });
+}
+
+export async function actionExtractDecisions(payload, context) {
+  const { notes, pageUrl } = payload || {};
+  const accountId = context?.principal?.accountId;
+  const pageId = pageIdFrom(pageUrl);
+  const r = pageId
+    ? await importConfluencePage(pageId, { actorId: accountId, force: true })
+    : { decisions: await importNotes({ text: notes, source: { type: 'rovo' }, owners: accountId ? [accountId] : [] }) };
+  return toText({
+    proposed: r.decisions.map((d) => ({ id: d.id, title: d.title, decision: d.statement, reasoning: d.rationale, evidence: d.evidence })),
+    note: r.decisions.length
+      ? 'Saved as Proposed. An owner accepts each one on the Decisions page before it is enforced.'
+      : 'No new decisions found in these notes.',
+  });
 }
 
 // Exported for tests that exercise action wiring without Forge.
