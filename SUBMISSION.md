@@ -126,17 +126,18 @@ Requirements: a Jira Cloud site with Confluence on the same site (a free Atlassi
 
 1. Install the app with the installation link. Install it into BOTH Jira and Confluence on the same site and approve the scopes.
    Jira alone works for conflict detection; Confluence is needed for decisions from meeting notes.
-2. In any Jira project, open the "Decisions" project page (project navigation, or "More" if it is hidden).
+2. In any Jira space, open the "Decisions" page in the space navigation (or under "More" if it is hidden). Software, business and Jira Service Management spaces all work. A brand-new site may ask you to create a first space before showing Jira.
 3. Click "Load sample project". This adds 5 accepted decisions and creates 3 issues.
-   The issue "Migrate login to <other provider>" gets a warning in the Kassandra issue panel and a comment.
+   The issue "Migrate login to Hermes" gets a warning in the Kassandra issue panel and a comment. In a service space the comment is an internal note (customers do not see it), and the panel sits in the request view's side column or behind the apps icon.
 4. In the panel, try "Propose a change". On the Decisions page, Proposed tab, accept it as the decision owner
    (the user who loaded the sample). The old decision becomes Superseded.
 5. Meeting notes: in Confluence, create a page titled e.g. "Architecture sync meeting notes" with a line such as
    "Decision: we agreed that all services publish events to the message bus instead of HTTP callbacks."
    Within about 5 minutes the decision appears on the Decisions page, Proposed tab, linked to the page.
    To skip the wait, paste the page link into "Import from notes" on the Decisions page.
-6. Rovo: open Rovo chat, pick the Kassandra agent, and ask "Does KAN-1 go against anything we decided?".
-7. MCP: a site admin turns on the app's tools for external clients (Atlassian Administration > Apps > Sites > your site > Connected apps > Kassandra > Tools). Then in Claude Code: claude mcp add --transport http kassandra https://mcp.atlassian.com/forge/2651ce65-28fa-4cfa-87f8-0f928e558bfb and run /mcp to sign in. Tools: check-conflicts, decisions-for-path, list-decisions. The skill file skills/kassandra/SKILL.md in the repository tells the agent when to use them.
+6. Check an idea: on the Decisions page, click "Check an idea" and describe planned work, e.g. "Add an HTTP callback from Orders to Shipping when an order is paid". It shows any conflict and the team's reasoning without creating a ticket.
+7. Rovo: open Rovo chat, pick the Kassandra agent, and ask "Does KAN-1 go against anything we decided?".
+8. MCP: a site admin turns on the app's tools for external clients (Atlassian Administration > Apps > Sites > your site > Connected apps > Kassandra > Tools). Then in Claude Code: claude mcp add --transport http kassandra https://mcp.atlassian.com/forge/2651ce65-28fa-4cfa-87f8-0f928e558bfb and run /mcp to sign in. Tools: check-conflicts, decisions-for-path, list-decisions. The skill file skills/kassandra/SKILL.md in the repository tells the agent when to use them.
 
 No credentials or third-party services are needed. The AI runs on Forge LLM (no external API keys).
 ```
